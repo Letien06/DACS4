@@ -1,5 +1,6 @@
 package com.p2p.client.ui.social;
 
+import com.p2p.client.ui.social.service.ThumbnailCache;
 import com.p2p.common.social.WireMessage;
 import org.junit.jupiter.api.Test;
 import javax.swing.*;

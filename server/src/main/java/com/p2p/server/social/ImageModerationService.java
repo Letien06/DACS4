@@ -18,7 +18,7 @@ public final class ImageModerationService implements AutoCloseable {
         this.db = db; this.classifier = Objects.requireNonNull(classifier);
         db.write(c -> {
             try (Statement s = c.createStatement()) {
-                s.execute("CREATE TABLE IF NOT EXISTS image_moderations(media_id TEXT PRIMARY KEY REFERENCES media(id),sha256 TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('CHECKING','CLEAR','WARNING','BLOCKED','UNAVAILABLE')),violence_score REAL NOT NULL DEFAULT 0,graphic_score REAL NOT NULL DEFAULT 0,provider TEXT NOT NULL,model TEXT NOT NULL,reason TEXT NOT NULL,policy_version TEXT NOT NULL,sender_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(sender_confirmed IN(0,1)),checked_at INTEGER NOT NULL)");
+                if (!c.getMetaData().getDatabaseProductName().equals("MySQL")) s.execute("CREATE TABLE IF NOT EXISTS image_moderations(media_id TEXT PRIMARY KEY REFERENCES media(id),sha256 TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('CHECKING','CLEAR','WARNING','BLOCKED','UNAVAILABLE')),violence_score REAL NOT NULL DEFAULT 0,graphic_score REAL NOT NULL DEFAULT 0,provider TEXT NOT NULL,model TEXT NOT NULL,reason TEXT NOT NULL,policy_version TEXT NOT NULL,sender_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(sender_confirmed IN(0,1)),checked_at INTEGER NOT NULL)");
                 s.execute("UPDATE image_moderations SET status='UNAVAILABLE',reason='Server khởi động lại khi đang kiểm tra. Hãy thử lại.',sender_confirmed=0 WHERE status='CHECKING'");
             }
             return null;
@@ -29,8 +29,17 @@ public final class ImageModerationService implements AutoCloseable {
         boolean accepted = db.write(c -> {
             Map<String,Object> old = read(c, id);
             if ("CHECKING".equals(old.get("status"))) return false;
-            try (PreparedStatement s = c.prepareStatement("INSERT INTO image_moderations(media_id,sha256,status,provider,model,reason,policy_version,checked_at) VALUES(?,?,'CHECKING','OpenAI','omni-moderation-latest','Đang kiểm tra ảnh bằng AI',?,?) ON CONFLICT(media_id) DO UPDATE SET status='CHECKING',violence_score=0,graphic_score=0,reason=excluded.reason,sender_confirmed=0,checked_at=excluded.checked_at")) {
-                s.setString(1, id); s.setString(2, sha256); s.setString(3, POLICY_VERSION); s.setLong(4, System.currentTimeMillis()); s.executeUpdate();
+            long checkedAt = System.currentTimeMillis();
+            if (old.isEmpty()) {
+                SocialService.update(c, """
+                    INSERT INTO image_moderations(media_id,sha256,status,provider,model,reason,policy_version,checked_at)
+                    VALUES(?,?,'CHECKING','OpenAI','omni-moderation-latest','Đang kiểm tra ảnh bằng AI',?,?)
+                    """, id, sha256, POLICY_VERSION, checkedAt);
+            } else {
+                SocialService.update(c, """
+                    UPDATE image_moderations SET status='CHECKING',violence_score=0,graphic_score=0,
+                        reason='Đang kiểm tra ảnh bằng AI',sender_confirmed=0,checked_at=? WHERE media_id=? AND sha256=?
+                    """, checkedAt, id, sha256);
             }
             return true;
         });

@@ -28,13 +28,13 @@ Mã nguồn nền được sao chép từ `D:\AVKU\Lập trình mạng\chat_mess
 
 | Khu vực | Chức năng thực tế |
 |---|---|
-| `common` | DTO, message envelope, JSON/frame codec, TLS context và kiểu dùng chung |
-| `server` | TCP/TLS, session, xác thực, nghiệp vụ, SQLite, media, UDP và dashboard |
+| `common` | DTO, message envelope, JSON/frame codec, TCP context và kiểu dùng chung |
+| `server` | TCP, session, xác thực, nghiệp vụ, SQLite, media, UDP và dashboard |
 | `client` | Swing/FlatLaf, kết nối bất đồng bộ, chat, media, trạng thái và UDP |
-| `scripts`/`config` | Build, TLS local, chạy, seed, test, đóng gói và cấu hình |
+| `scripts`/`config` | Build, TCP, chạy, seed, test, đóng gói và cấu hình |
 | `docs` | Hiện trạng, kiến trúc, dữ liệu, protocol, test và release |
 
-Phần nền đã có Java 17, Maven multi-module, tài khoản, hồ sơ, bạn bè/chặn, chat riêng/nhóm, lịch sử offline, receipt, truyền tệp qua server relay, SQLite, TCP/TLS, UDP discovery/typing và bộ kiểm thử. Client A không mở socket trực tiếp tới Client B; dữ liệu đi qua server. Package `com.p2p` chỉ là tên kế thừa, không đại diện cho kiến trúc đang chạy.
+Phần nền đã có Java 17, Maven multi-module, tài khoản, hồ sơ, bạn bè/chặn, chat riêng/nhóm, lịch sử offline, receipt, truyền tệp qua server relay, SQLite, TCP, UDP discovery/typing và bộ kiểm thử. Client A không mở socket trực tiếp tới Client B; dữ liệu đi qua server. Package `com.p2p` chỉ là tên kế thừa, không đại diện cho kiến trúc đang chạy.
 
 Các module bảng tin, bài viết, thích, bình luận và quản trị giữ để tương thích nhưng không phải trọng tâm demo SafeChat. Báo cáo phải tách rõ chức năng kế thừa và phần SafeChat bổ sung.
 
@@ -61,7 +61,7 @@ Ngôn ngữ hiển thị là tiếng Việt, font và khoảng cách ưu tiên k
 
 - Đăng ký/đăng nhập, phiên người dùng và đồng bộ sau reconnect.
 - Chat riêng/nhóm, lịch sử, receipt và thông báo.
-- Gửi tệp/ảnh qua TCP/TLS theo chunk, giới hạn kích thước, checksum, resume và kiểm quyền.
+- Gửi tệp/ảnh qua TCP theo chunk, giới hạn kích thước, checksum, resume và kiểm quyền.
 - UDP discovery tìm server LAN và UDP typing indicator có TTL/HMAC.
 - Kiểm tra ảnh ở server trước khi phát cho người nhận.
 - Cảnh báo sender/receiver, chặn ảnh nguy cơ cao, log quyết định và evidence.
@@ -77,16 +77,16 @@ Ngôn ngữ hiển thị là tiếng Việt, font và khoảng cách ưu tiên k
 ## 4. Kiến trúc và phân công giao thức
 
 ```text
-Client A (Swing) -- TCP/TLS --> Server <-- TCP/TLS -- Client B
+Client A (Swing) -- TCP --> Server <-- TCP -- Client B
        \-- UDP discovery/typing --/       |
                                   SQLite + media storage
                                           |
                                   Image Moderator HTTPS API
 ```
 
-### TCP/TLS
+### TCP
 
-Dùng cho HELLO, đăng nhập, thao tác chat, ACK/receipt, history, upload/download, xác nhận cảnh báo và đồng bộ lại. Bật TLS 1.2+, ưu tiên 1.3; demo LAN dùng certificate tự ký và truststore riêng, không trust-all. Server là nguồn sự thật và kiểm tra lại mọi payload từ client.
+Dùng cho HELLO, đăng nhập, thao tác chat, ACK/receipt, history, upload/download, xác nhận cảnh báo và đồng bộ lại. Kết nối TCP dùng framing giới hạn độ dài; server là nguồn sự thật và kiểm tra lại mọi payload từ client. Server là nguồn sự thật và kiểm tra lại mọi payload từ client.
 
 ### UDP
 
@@ -99,7 +99,7 @@ Dùng interface `ImageModerator` và adapter gọi provider qua HTTPS tại serv
 
 ## 5. Chính sách ảnh
 
-Server nhận upload tạm qua TCP/TLS, kiểm magic bytes/nội dung thật, PNG/JPEG, tối đa 5 MiB, tối đa 20 megapixel, SHA-256, quota, quyền conversation và path traversal. Ảnh chưa có quyết định không được phát.
+Server nhận upload tạm qua TCP, kiểm magic bytes/nội dung thật, PNG/JPEG, tối đa 5 MiB, tối đa 20 megapixel, SHA-256, quota, quyền conversation và path traversal. Ảnh chưa có quyết định không được phát.
 
 | Trạng thái | Hành vi |
 |---|---|
@@ -125,7 +125,7 @@ Password hash, prepared statement, giới hạn frame/string/collection, rate li
 |---|---:|---|
 | P0 Khảo sát | 08–10/10 | Audit source, sơ đồ, phần kế thừa/mới |
 | P1 Đề cương | 08–11/10 | Đề cương đúng tên, phạm vi và lịch |
-| P2 Ổn định nền | 12–18/10 | Java 17, TLS, auth, chat, history, reconnect |
+| P2 Ổn định nền | 12–18/10 | Java 17, TCP, auth, chat, history, reconnect |
 | P3 Media | 19–25/10 | Chunk, size/type/hash/quota, quyền, resume |
 | P4 AI server | 26/10–01/11 | Adapter, states, persistence, timeout/error, fixture |
 | P5 AI client | 02–08/11 | Dialog warning, xác nhận sender/receiver, UI không treo |
@@ -151,7 +151,7 @@ U1–U4 chỉ bắt đầu sau cổng phê duyệt tài liệu ở mục 1.1. M�
 
 Unit/contract: codec, DTO, format, size, magic bytes, SHA-256, policy mapping, idempotency, quyền media và adapter response hợp lệ/sai/timeout/error/missing key.
 
-Integration/runtime: hai client qua TCP/TLS; login, chat riêng/nhóm, history, reconnect; ảnh hợp lệ/đổi đuôi/quá lớn/checksum sai; WARNING cần xác nhận; BLOCKED không phát; UNAVAILABLE retry; UDP mất gói không ảnh hưởng chat; revoked session không tải media.
+Integration/runtime: hai client qua TCP; login, chat riêng/nhóm, history, reconnect; ảnh hợp lệ/đổi đuôi/quá lớn/checksum sai; WARNING cần xác nhận; BLOCKED không phát; UNAVAILABLE retry; UDP mất gói không ảnh hưởng chat; revoked session không tải media.
 
 Fixture provider chỉ kiểm tra logic tích hợp, không chứng minh độ chính xác AI thật.
 
@@ -159,7 +159,7 @@ SafeChat đạt nghiệm thu khi: một server và ít nhất hai client chạy 
 
 ## 9. Demo, rủi ro và tài liệu đầu ra
 
-Demo: khởi động DB mới/TLS, mở Alice/Bob, chứng minh A → Server → B, gửi text và history, thử discovery/typing, chạy CLEAR/WARNING/BLOCKED/UNAVAILABLE, lưu log/mediaId/screenshot. Screenshot UI tối thiểu gồm login, shell ba vùng, danh sách hội thoại, chat/composer, dialog WARNING và card BLOCKED/UNAVAILABLE. Không dùng màu giao diện, tên ảnh hoặc checksum làm nhận diện bạo lực.
+Demo: khởi động DB mới/TCP, mở Alice/Bob, chứng minh A → Server → B, gửi text và history, thử discovery/typing, chạy CLEAR/WARNING/BLOCKED/UNAVAILABLE, lưu log/mediaId/screenshot. Screenshot UI tối thiểu gồm login, shell ba vùng, danh sách hội thoại, chat/composer, dialog WARNING và card BLOCKED/UNAVAILABLE. Không dùng màu giao diện, tên ảnh hoặc checksum làm nhận diện bạo lực.
 
 Rủi ro chính gồm API chậm/lỗi/thiếu key, cảnh báo nhầm, lộ ảnh, UDP bị chặn, SQLite lock và scope lớn. Xử lý bằng timeout/`UNAVAILABLE`, wording không tuyệt đối, HTTPS/log tối thiểu, fallback IP, transaction ngắn/queue/chunk/quota và giữ module ngoài scope ở chế độ tham khảo.
 
@@ -167,4 +167,7 @@ Rủi ro chính gồm API chậm/lỗi/thiếu key, cảnh báo nhầm, lộ ả
 
 ## 10. Trạng thái triển khai 08/10/2026
 
-Code SafeChat đã có adapter moderation, trạng thái bền vững và UI xác nhận; tiếp tục phát triển trên bản này. Full Maven package hiện có 95 test PASS (common 6, server 76, client 13). Smoke JAR có TLS, UDP và giao diện Swing; smoke riêng không có khóa xác nhận UNAVAILABLE và chat text vẫn chạy. Chi tiết và giới hạn tại `docs/safechat-implementation.md`. Các mốc lịch ở mục 7 là lịch dự kiến, không phải bằng chứng mọi hạng mục đã nghiệm thu.
+Code SafeChat đã có adapter moderation, trạng thái bền vững và UI xác nhận; tiếp tục phát triển trên bản này. Full Maven package hiện có 95 test PASS (common 6, server 76, client 13). Smoke JAR có TCP, UDP và giao diện Swing; smoke riêng không có khóa xác nhận UNAVAILABLE và chat text vẫn chạy. Chi tiết và giới hạn tại `docs/safechat-implementation.md`. Các mốc lịch ở mục 7 là lịch dự kiến, không phải bằng chứng mọi hạng mục đã nghiệm thu.
+
+
+

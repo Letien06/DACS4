@@ -1,4 +1,4 @@
-package com.p2p.client.ui.social;
+package com.p2p.client.ui.social.service;
 
 import com.p2p.client.network.social.SocialClient;
 import com.p2p.client.ui.Theme;
@@ -16,7 +16,7 @@ import java.util.function.*;
 import static com.p2p.client.ui.social.Values.*;
 
 /** Bounded, background transfer controller. Completed bytes are never advertised as verified. */
-final class MediaTransfers implements AutoCloseable {
+public final class MediaTransfers implements AutoCloseable {
     private final ExecutorService io=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"social-media");t.setDaemon(true);return t;});
     private final ExecutorService uploadWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"social-upload");t.setDaemon(true);return t;});
     private final ScheduledExecutorService watchdog=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"social-transfer-watchdog");t.setDaemon(true);return t;});
@@ -26,8 +26,8 @@ final class MediaTransfers implements AutoCloseable {
     private final Map<String,Download> downloads=new HashMap<>();
     private final Map<String,Upload> uploads=new ConcurrentHashMap<>();
     private volatile boolean closed;
-    MediaTransfers(Supplier<SocialClient> client,Consumer<Throwable> errors){this.client=client;this.errors=errors;watchdog.scheduleAtFixedRate(()->{if(!closed)io.execute(this::expireDownloads);},1,1,TimeUnit.SECONDS);}
-    void bind(SocialClient session){boundClient=session;}
+    public MediaTransfers(Supplier<SocialClient> client,Consumer<Throwable> errors){this.client=client;this.errors=errors;watchdog.scheduleAtFixedRate(()->{if(!closed)io.execute(this::expireDownloads);},1,1,TimeUnit.SECONDS);}
+    public void bind(SocialClient session){boundClient=session;}
     private Map<String,Object> call(String type,Map<String,Object> p,boolean mutation){
         return call(type,p,mutation?UUID.randomUUID().toString():null);
     }
@@ -36,7 +36,7 @@ final class MediaTransfers implements AutoCloseable {
         SocialClient c=boundClient; if(c==null)throw new IllegalStateException("Chưa kết nối server");
         return (key!=null?c.request(type,p,key):c.request(type,p)).join();
     }
-    void upload(Component owner,Path path,String purpose,Consumer<String> ready){
+    public void upload(Component owner,Path path,String purpose,Consumer<String> ready){
         Progress progress=new Progress(owner,"Tải lên · "+path.getFileName());
         if(uploads.size()>=8){errors.accept(new IOException("Tối đa 8 tệp đang tải. Hủy hoặc tiếp tục tệp hiện tại."));progress.finish("Chưa bắt đầu");return;}
         Upload job=new Upload(path,purpose,progress,ready);uploads.put(job.jobId,job);uploadWorker.execute(()->upload(job,false));
@@ -153,24 +153,24 @@ final class MediaTransfers implements AutoCloseable {
         JButton cancel=Theme.ghostButton(confirmAction!=null?"Hủy":"Đóng"); JButton accept=confirmAction!=null?Theme.primaryButton(confirmAction):null;
         final boolean[] accepted={false}; cancel.addActionListener(e->dialog.dispose());
         if(accept!=null){accept.addActionListener(e->{accepted[0]=true;dialog.dispose();}); actions.add(accept);}
-        actions.add(cancel); card.add(actions,BorderLayout.SOUTH); dialog.setContentPane(card); dialog.setSize(500,240); dialog.setResizable(false); dialog.setLocationRelativeTo(parent);
+        actions.add(cancel); card.add(actions,BorderLayout.SOUTH); dialog.setContentPane(card); dialog.setSize(500,280); dialog.setResizable(false); dialog.setLocationRelativeTo(parent);
         dialog.getRootPane().registerKeyboardAction(e->dialog.dispose(),KeyStroke.getKeyStroke("ESCAPE"),JComponent.WHEN_IN_FOCUSED_WINDOW);
         SwingUtilities.invokeLater(cancel::requestFocusInWindow);
         dialog.setVisible(true); return accepted[0];
     }
     private static String statusLabel(String status){return switch(status){case "CLEAR"->"✓  KIỂM DUYỆT AN TOÀN (CLEAR)";case "WARNING"->"⚠  CẢNH BÁO NỘI DUNG (WARNING)";case "BLOCKED"->"⊘  BỊ CHẶN CHÍNH SÁCH (BLOCKED)";case "UNAVAILABLE"->"?  CHƯA THỂ KIỂM TRA (UNAVAILABLE)";default->"…  ĐANG KIỂM TRA (CHECKING)";};}
     private static Color statusColor(String status){return switch(status){case "CLEAR"->Theme.ONLINE;case "WARNING"->Theme.WARNING;case "BLOCKED"->Theme.DANGER;default->Theme.MUTED;};}
-    void resumeUploads(Component owner){
+    public void resumeUploads(Component owner){
         if(uploads.isEmpty()){JOptionPane.showMessageDialog(owner,"Không có tệp đang tải dở trong phiên này.");return;}
         for(Upload u:List.copyOf(uploads.values())){u.progress.dialog.dispose();u.progress=new Progress(owner,"Tiếp tục · "+u.path.getFileName());uploadWorker.execute(()->upload(u,true));}
     }
-    void download(Component owner,String mediaId,String suggested){
+    public void download(Component owner,String mediaId,String suggested){
         JFileChooser chooser=new JFileChooser();chooser.setSelectedFile(new File(suggested.isBlank()?"attachment-"+mediaId:safeName(suggested)));
         if(chooser.showSaveDialog(owner)!=JFileChooser.APPROVE_OPTION)return;
         Path target=chooser.getSelectedFile().toPath().toAbsolutePath();
         io.execute(()->{boolean exists=Files.exists(target);edt(()->{if(exists&&JOptionPane.showConfirmDialog(owner,"Thay thế tệp đã tồn tại?","Lưu tệp",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;startDownload(owner,mediaId,target,null);});});
     }
-    void preview(Component owner,String mediaId){
+    public void preview(Component owner,String mediaId){
         io.execute(()->{try{
             Path tmp=Files.createTempFile("social-preview-",".img");Files.deleteIfExists(tmp);
             edt(()->startDownload(owner,mediaId,tmp,path->io.execute(()->{
@@ -213,7 +213,7 @@ final class MediaTransfers implements AutoCloseable {
             progress.update(offset,size,"Đang tải xuống");
         }catch(Throwable e){progress.failed("Không thể tải xuống");edt(()->errors.accept(e));}});
     }
-    void event(WireMessage event){if(!closed&&event.getType()!=null&&event.getType().startsWith("MEDIA_DOWNLOAD_"))try{io.execute(()->handle(event));}catch(RejectedExecutionException ignored){}}
+    public void event(WireMessage event){if(!closed&&event.getType()!=null&&event.getType().startsWith("MEDIA_DOWNLOAD_"))try{io.execute(()->handle(event));}catch(RejectedExecutionException ignored){}}
     private void handle(WireMessage e){
         Map<String,Object> p=e.getPayload();Download d=downloads.get(str(p,"transferId"));if(d==null)return;
         d.lastActivity=System.nanoTime();
@@ -246,7 +246,7 @@ final class MediaTransfers implements AutoCloseable {
         try{call("MEDIA_DOWNLOAD_CANCEL",of("transferId",d.id,"reason",d.progress.cancelled?"USER_CANCEL":"IO_ERROR"),true);}catch(Throwable ignored){}
         try{finish(d,!d.progress.cancelled);}catch(IOException ignored){}d.progress.failed("Đã dừng · chọn lại cùng tệp để tiếp tục");
     }}
-    void disconnected(){if(io.isShutdown())return;io.execute(()->{for(Download d:List.copyOf(downloads.values()))try{finish(d,true);}catch(IOException ignored){}});}
+    public void disconnected(){if(io.isShutdown())return;io.execute(()->{for(Download d:List.copyOf(downloads.values()))try{finish(d,true);}catch(IOException ignored){}});}
     public synchronized void close(){if(closed)return;closed=true;watchdog.shutdownNow();disconnected();io.shutdown();uploadWorker.shutdownNow();uploads.clear();boundClient=null;}
     private static String mime(Path path)throws IOException{String m=Files.probeContentType(path);return m==null?"application/octet-stream":m;}
     private static String safeName(String s){return s.replaceAll("[\\\\/:*?\"<>|]","_");}

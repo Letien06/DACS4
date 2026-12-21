@@ -17,7 +17,7 @@ class ImageModerationPolicyTest {
     AtomicReference<String> decision=new AtomicReference<>("CLEAR");AtomicInteger calls=new AtomicInteger();
     volatile CountDownLatch gate=new CountDownLatch(0);
     @BeforeEach void setup()throws Exception {
-        db=new SocialDatabase(dir.resolve("social.db"));social=new SocialService(db);
+        db=TestStorage.open(dir.resolve("social.db"));social=new SocialService(db);
         alice=register("alice");bob=register("bob");stranger=register("stranger");
         var relation=app(alice,"FRIEND_REQUEST",Map.of("targetUserId",bob));
         app(bob,"FRIEND_ACCEPT",Map.of("relationId",relation.get("relationId"),"expectedVersion",relation.get("version")));

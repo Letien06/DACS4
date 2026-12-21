@@ -97,8 +97,14 @@ public final class SocialService {
         return ((Number)p.get(k)).longValue();
     }
     static long insert(Connection c,String sql,Object... args)throws Exception {
-        update(c,sql,args);
-        return lng(one(c,"SELECT last_insert_rowid() AS id"),"id");
+        try (PreparedStatement statement = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            bind(statement, args);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                if (!keys.next()) throw new SQLException("Missing generated ID");
+                return keys.getLong(1);
+            }
+        }
     }
     static long now() {
         return System.currentTimeMillis();
@@ -186,7 +192,7 @@ public final class SocialService {
         if(lng(resource,"version")!=number(p,"expectedVersion"))throw new SocialException("VERSION_CONFLICT","Resource changed",map("currentVersion",resource.get("version")));
     }
     String postPolicy(long actor) {
-        return "p.status='ACTIVE' AND u.status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM blocks b WHERE(b.blocker_id="+actor+" AND b.blocked_id=p.author_id) OR(b.blocked_id="+actor+" AND b.blocker_id=p.author_id)) AND(p.author_id="+actor+" OR p.visibility='PUBLIC' OR(p.visibility='FRIENDS' AND EXISTS(SELECT 1 FROM relationships r WHERE r.status='ACCEPTED' AND r.low_user_id=min("+actor+",p.author_id) AND r.high_user_id=max("+actor+",p.author_id))))";
+        return "p.status='ACTIVE' AND u.status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM blocks b WHERE(b.blocker_id="+actor+" AND b.blocked_id=p.author_id) OR(b.blocked_id="+actor+" AND b.blocker_id=p.author_id)) AND(p.author_id="+actor+" OR p.visibility='PUBLIC' OR(p.visibility='FRIENDS' AND EXISTS(SELECT 1 FROM relationships r WHERE r.status='ACCEPTED' AND ((r.low_user_id="+actor+" AND r.high_user_id=p.author_id) OR (r.high_user_id="+actor+" AND r.low_user_id=p.author_id)))))";
     }
     Map<String,Object> post(Connection c,long actor,long id)throws Exception {
         Map<String,Object> p=one(c,"SELECT p.* FROM posts p JOIN users u ON u.id=p.author_id WHERE p.id=? AND "+postPolicy(actor),id);
@@ -215,7 +221,12 @@ public final class SocialService {
     }
     void notify(Connection c,long recipient,long actor,String type,String key,String column,long id,long seq)throws Exception {
         if(recipient==actor)return;
-        update(c,"INSERT INTO notifications(recipient_id,actor_id,type,source_key,"+column+",latest_seq,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(recipient_id,source_key) DO UPDATE SET latest_seq=excluded.latest_seq,updated_at=excluded.updated_at,is_read=CASE WHEN excluded.type='MESSAGE' THEN 0 ELSE notifications.is_read END",recipient,actor,type,key,id,seq,now(),now());
+        String conflict = c.getMetaData().getDatabaseProductName().equals("MySQL")
+                ? " AS incoming ON DUPLICATE KEY UPDATE latest_seq=incoming.latest_seq, updated_at=incoming.updated_at,"
+                  + " is_read=CASE WHEN incoming.type='MESSAGE' THEN 0 ELSE notifications.is_read END"
+                : " ON CONFLICT(recipient_id,source_key) DO UPDATE SET latest_seq=excluded.latest_seq,"
+                  + " updated_at=excluded.updated_at,is_read=CASE WHEN excluded.type='MESSAGE' THEN 0 ELSE notifications.is_read END";
+        update(c,"INSERT INTO notifications(recipient_id,actor_id,type,source_key,"+column+",latest_seq,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)"+conflict,recipient,actor,type,key,id,seq,now(),now());
         event(c,"NOTIFICATION_CHANGED","NOTIFICATION",id,seq,List.of(recipient));
     }
     public Map<String,Object> execute(long actor,String type,Map<String,Object> p,String key)throws Exception {
@@ -228,13 +239,13 @@ public final class SocialService {
                 catch(Exception e) {
                     throw error("INVALID_REQUEST");
                 }
-                List<Map<String,Object>> old=rows(c,"SELECT * FROM idempotency_records WHERE actor_id=? AND operation=? AND key=? AND expires_at>?",actor,type,key,now());if(!old.isEmpty()) {
+                List<Map<String,Object>> old=rows(c,"SELECT * FROM idempotency_records WHERE actor_id=? AND operation=? AND `key`=? AND expires_at>?",actor,type,key,now());if(!old.isEmpty()) {
                     if(!fingerprint.equals(old.get(0).get("payloadHash")))throw error("IDEMPOTENCY_CONFLICT");Map<String,Object> replay=json.readValue((String)old.get(0).get("resultJson"),new TypeReference<Map<String,Object>>() {
                     }
                     );return replay(c,actor,type,p,replay);
                 }
             }
-            Map<String,Object> result=dispatch(c,actor,type,p);if(mutation)update(c,"INSERT OR REPLACE INTO idempotency_records(actor_id,operation,key,payload_hash,result_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",actor,type,key,fingerprint,json.writeValueAsString(result),now(),now()+604800000L);return result;
+            Map<String,Object> result=dispatch(c,actor,type,p);if(mutation)update(c,"REPLACE INTO idempotency_records(actor_id,operation,`key`,payload_hash,result_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",actor,type,key,fingerprint,json.writeValueAsString(result),now(),now()+604800000L);return result;
         };
         return MUTATIONS.contains(type)||Set.of("ADMIN_REPORT_GET","GROUP_INVITE_LIST").contains(type)?db.write(work):db.read(work);
     }
@@ -378,7 +389,8 @@ public final class SocialService {
                 one(c,"SELECT id FROM users WHERE id=?",b);
                 boolean value=bool(p,"blocked");
                 if(value) {
-                    update(c,"INSERT OR IGNORE INTO blocks VALUES(?,?,?)",a,b,now());
+                    if (rows(c,"SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?",a,b).isEmpty())
+                        update(c,"INSERT INTO blocks VALUES(?,?,?)",a,b,now());
                     update(c,"UPDATE relationships SET status=CASE status WHEN 'PENDING' THEN 'CANCELLED' ELSE 'REMOVED' END,version=version+1,resolved_at=? WHERE low_user_id=? AND high_user_id=? AND status IN('PENDING','ACCEPTED')",now(),Math.min(a,b),Math.max(a,b));
                 }
                 else update(c,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",a,b);
@@ -414,10 +426,49 @@ public final class SocialService {
             case "FEED_GET":case "PROFILE_POSTS_GET": {
                 long author=t.equals("PROFILE_POSTS_GET")?number(p,"authorId"):0;
                 String scope=t+author;
-                Map<String,Object> result=orderedPage(c,a,scope,p,"SELECT p.* FROM posts p JOIN users u ON u.id=p.author_id WHERE "+(author==a?"("+postPolicy(a)+" OR(p.author_id="+a+" AND p.status='HIDDEN'))":postPolicy(a))+(author!=0?" AND p.author_id="+author:""),"p.created_at","createdAt","p.id",List.of());
-                List<Map<String,Object>> enhanced=new ArrayList<>();
-                for(Object obj:(List<?>)result.get("items"))enhanced.add(postDetails(c,a,lng((Map<String,Object>)obj,"id")));
-                result.put("items",enhanced);
+                String visible = author == a ? "(" + postPolicy(a) + " OR (p.author_id=" + a + " AND p.status='HIDDEN'))" : postPolicy(a);
+                if (author != 0) visible += " AND p.author_id=" + author;
+                String select = """
+                        SELECT /*+ JOIN_ORDER(p,u,profile) */ p.*, p.id AS post_id, u.username AS author_username, profile.display_name AS author_name,
+                        (SELECT media_id FROM media_bindings WHERE avatar_user_id=p.author_id) AS author_avatar_media_id,
+                        (SELECT COUNT(*) FROM post_likes WHERE post_id=p.id AND user_id=?) AS liked,
+                        (SELECT COUNT(*) FROM post_likes l JOIN users liker ON liker.id=l.user_id
+                            WHERE l.post_id=p.id AND liker.status='ACTIVE' AND NOT EXISTS
+                            (SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=l.user_id)
+                              OR (b.blocked_id=? AND b.blocker_id=l.user_id))) AS like_count,
+                        (SELECT COUNT(*) FROM comments x JOIN users commenter ON commenter.id=x.author_id
+                            WHERE x.post_id=p.id AND x.status='ACTIVE' AND commenter.status='ACTIVE' AND NOT EXISTS
+                            (SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=x.author_id)
+                              OR (b.blocked_id=? AND b.blocker_id=x.author_id))) AS comment_count
+                        FROM posts p JOIN users u ON u.id=p.author_id JOIN profiles profile ON profile.user_id=u.id WHERE
+                        """;
+                if (author == 0 && c.getMetaData().getDatabaseProductName().equals("MySQL")) {
+                    // Read only the newest matching posts before evaluating the per-post counts.
+                    select = select.replace("FROM posts p JOIN", "FROM posts p FORCE INDEX (ix_posts_feed) JOIN");
+                }
+                Map<String,Object> result = orderedPage(c, a, scope, p, select + visible, "p.created_at",
+                        "createdAt", "p.id", List.of(a,a,a,a,a));
+                List<Map<String,Object>> items = (List<Map<String,Object>>) result.get("items");
+                Map<Long,List<Map<String,Object>>> attachments = new HashMap<>();
+                for (var item : items) attachments.put(lng(item,"id"), new ArrayList<>());
+                if (!items.isEmpty()) {
+                    String marks = String.join(",", Collections.nCopies(items.size(), "?"));
+                    var files = rows(c, "SELECT b.post_id,m.id AS media_id,m.original_name AS file_name,m.mime_type,"
+                            + "m.actual_size AS size,m.sha256,b.slot FROM media_bindings b JOIN media m ON m.id=b.media_id "
+                            + "WHERE b.post_id IN (" + marks + ") ORDER BY b.slot", attachments.keySet().toArray());
+                    for (var file : files) attachments.get(file.remove("postId")).add(file);
+                }
+                for (int index=0; index<items.size(); index++) {
+                    var item = items.get(index);
+                    long id = lng(item,"id");
+                    if ("HIDDEN".equals(item.get("status"))) {
+                        items.set(index,postDetails(c,a,id));
+                        continue;
+                    }
+                    item.put("liked",lng(item,"liked") > 0);
+                    item.put("media",attachments.get(id));
+                    item.put("mediaIds",attachments.get(id).stream().map(m -> m.get("mediaId")).toList());
+                }
                 return result;
             }
             case "COMMENT_CREATE": {
@@ -455,7 +506,8 @@ public final class SocialService {
                 Map<String,Object> r=post(c,a,id);
                 boolean liked=bool(p,"liked");
                 if(liked) {
-                    update(c,"INSERT OR IGNORE INTO post_likes VALUES(?,?,?)",id,a,now());
+                    if (rows(c,"SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?",id,a).isEmpty())
+                        update(c,"INSERT INTO post_likes VALUES(?,?,?)",id,a,now());
                     notify(c,lng(r,"authorId"),a,"LIKE","like:"+id+":"+a+":"+(now()/86400000),"post_id",id,0);
                 }
                 else update(c,"DELETE FROM post_likes WHERE post_id=? AND user_id=?",id,a);
@@ -544,6 +596,27 @@ public final class SocialService {
         }
         );
     }
+    boolean canCall(long actor,long actorVersion,long target,long targetVersion,long conversation)throws Exception {
+        return db.read(c-> {
+            try {
+                Map<String,Object> sender=current(c,actor),peer=current(c,target);
+                return "ACTIVE".equals(sender.get("status"))
+                        &&"ACTIVE".equals(peer.get("status"))
+                        &&lng(sender,"authVersion")==actorVersion
+                        &&(targetVersion==0||lng(peer,"authVersion")==targetVersion)
+                        &&!rows(c,"""
+                            SELECT 1 FROM conversations v
+                            JOIN conversation_members a ON a.conversation_id=v.id AND a.user_id=? AND a.left_at IS NULL
+                            JOIN conversation_members b ON b.conversation_id=v.id AND b.user_id=? AND b.left_at IS NULL
+                            WHERE v.id=? AND v.kind='DIRECT' AND v.status='ACTIVE' AND v.direct_low_id=? AND v.direct_high_id=?
+                            """,actor,target,conversation,Math.min(actor,target),Math.max(actor,target)).isEmpty()
+                        &&friends(c,actor,target);
+            }
+            catch(SocialException e) {
+                return false;
+            }
+        });
+    }
     public List<Long> activeRecipientIds(long actor,long conversation)throws Exception {
         return db.read(c-> {
             member(c,actor,conversation);List<Long> ids=new ArrayList<>();for(Map<String,Object> r:rows(c,"SELECT m.user_id FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? AND m.left_at IS NULL AND u.status='ACTIVE'",conversation))ids.add(lng(r,"userId"));return ids;
@@ -619,10 +692,28 @@ public final class SocialService {
                 int limit=limit(p,100);
                 boolean after=p.containsKey("afterSeq");
                 long bound=after?number(p,"afterSeq"):p.containsKey("beforeSeq")?number(p,"beforeSeq"):Long.MAX_VALUE;
-                List<Map<String,Object>> list=rows(c,"SELECT x.*,(SELECT media_id FROM media_bindings WHERE message_id=x.id) AS media_id FROM messages x WHERE x.conversation_id=? AND x.conversation_seq>=? AND x.conversation_seq"+(after?">":"<")+"? ORDER BY x.conversation_seq "+(after?"ASC":"DESC")+" LIMIT ?",id,lng(m,"visibleFromSeq"),bound,limit+1);
-                boolean more=list.size()>limit;
-                if(more)list.remove(list.size()-1);
-                for(Map<String,Object> x:list)receipts(c,x);
+                String history = """
+                        SELECT x.*, profile.display_name AS sender_name, b.media_id,
+                          (SELECT COUNT(*) FROM conversation_members r WHERE r.conversation_id=x.conversation_id
+                            AND r.user_id<>x.sender_id AND r.left_at IS NULL AND r.visible_from_seq<=x.conversation_seq) AS recipient_count,
+                          (SELECT SUM(CASE WHEN r.last_delivered_seq>=x.conversation_seq THEN 1 ELSE 0 END)
+                            FROM conversation_members r WHERE r.conversation_id=x.conversation_id AND r.user_id<>x.sender_id
+                            AND r.left_at IS NULL AND r.visible_from_seq<=x.conversation_seq) AS delivered_by_count,
+                          (SELECT SUM(CASE WHEN r.last_read_seq>=x.conversation_seq THEN 1 ELSE 0 END)
+                            FROM conversation_members r WHERE r.conversation_id=x.conversation_id AND r.user_id<>x.sender_id
+                            AND r.left_at IS NULL AND r.visible_from_seq<=x.conversation_seq) AS read_by_count
+                        FROM messages x JOIN profiles profile ON profile.user_id=x.sender_id
+                        LEFT JOIN media_bindings b ON b.message_id=x.id
+                        WHERE x.conversation_id=? AND x.conversation_seq>=? AND x.conversation_seq
+                        """;
+                var list = rows(c, history + (after ? ">" : "<") + "? ORDER BY x.conversation_seq "
+                        + (after ? "ASC" : "DESC") + " LIMIT ?",id,lng(m,"visibleFromSeq"),bound,limit+1);
+                boolean more = list.size() > limit;
+                if (more) list.remove(list.size()-1);
+                for (var item : list) {
+                    if (item.get("mediaId") != null) addAttachment(c,item);
+                    setReceiptStatus(item);
+                }
                 return map("items",list,"hasMore",more,"latestSeq",m.get("lastSeq"),"visibleFromSeq",m.get("visibleFromSeq"),"nextSeq",list.isEmpty()?null:list.get(list.size()-1).get("conversationSeq"));
             }
             case "MESSAGE_READ":case "MESSAGE_DELIVERED": {
@@ -633,7 +724,8 @@ public final class SocialService {
                     List<Map<String,Object>> target=rows(c,"SELECT sender_id FROM messages WHERE conversation_id=? AND conversation_seq=?",id,seq);
                     if(target.isEmpty())throw error("INVALID_REQUEST");
                 }
-                update(c,"UPDATE conversation_members SET last_delivered_seq=max(last_delivered_seq,?)"+(t.equals("MESSAGE_READ")?",last_read_seq=max(last_read_seq,?)":"")+" WHERE id=?",t.equals("MESSAGE_READ")?new Object[] {
+                String greatest = c.getMetaData().getDatabaseProductName().equals("MySQL") ? "GREATEST" : "max";
+                update(c,"UPDATE conversation_members SET last_delivered_seq="+greatest+"(last_delivered_seq,?)"+(t.equals("MESSAGE_READ")?",last_read_seq="+greatest+"(last_read_seq,?)":"")+" WHERE id=?",t.equals("MESSAGE_READ")?new Object[] {
                     seq,seq,m.get("id")
                 }
                 :new Object[] {
@@ -745,7 +837,7 @@ public final class SocialService {
         update(c,"UPDATE conversations SET owner_id=? WHERE id=?",target,id);
     }
     Map<String,Object> conversations(Connection c,long a,Map<String,Object> p)throws Exception {
-        Map<String,Object> result=orderedPage(c,a,"CONVERSATION_LIST",p,"SELECT v.*,m.role,m.visible_from_seq,m.last_read_seq,m.last_delivered_seq,(SELECT count(*) FROM messages unread_message WHERE unread_message.conversation_id=v.id AND unread_message.sender_id<>m.user_id AND unread_message.conversation_seq>m.last_read_seq AND unread_message.conversation_seq>=m.visible_from_seq) AS unread FROM conversations v JOIN conversation_members m ON m.conversation_id=v.id WHERE m.user_id=? AND m.left_at IS NULL AND v.status='ACTIVE'","v.last_activity_at","lastActivityAt","v.id",List.of(a));
+        Map<String,Object> result=orderedPage(c,a,"CONVERSATION_LIST",p,"SELECT v.*,m.role,m.visible_from_seq,m.last_read_seq,m.last_delivered_seq,(SELECT count(*) FROM messages unread_message WHERE unread_message.conversation_id=v.id AND unread_message.sender_id<>m.user_id AND unread_message.conversation_seq>m.last_read_seq AND unread_message.conversation_seq>=m.visible_from_seq) AS unread,(SELECT latest.content FROM messages latest WHERE latest.conversation_id=v.id AND latest.conversation_seq>=m.visible_from_seq ORDER BY latest.conversation_seq DESC LIMIT 1) AS latest_preview FROM conversations v JOIN conversation_members m ON m.conversation_id=v.id WHERE m.user_id=? AND m.left_at IS NULL AND v.status='ACTIVE'","v.last_activity_at","lastActivityAt","v.id",List.of(a));
         for(Object raw:(List<?>)result.get("items")) {
             Map<String,Object> v=(Map<String,Object>)raw;
             long id=lng(v,"id");
@@ -974,7 +1066,14 @@ public final class SocialService {
     }
     public void markEventsDispatched(Collection<String> ids)throws Exception {
         db.write(c-> {
-            for(String id:ids)update(c,"UPDATE outbox_events SET dispatched_at=?,attempts=attempts+1 WHERE event_id=?",now(),id);return null;
+            if (!ids.isEmpty()) {
+                String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+                List<Object> args = new ArrayList<>();
+                args.add(now());
+                args.addAll(ids);
+                update(c,"UPDATE outbox_events SET dispatched_at=?,attempts=attempts+1 WHERE event_id IN ("+marks+")",args.toArray());
+            }
+            return null;
         }
         );
     }
@@ -1041,10 +1140,17 @@ public final class SocialService {
     void receipts(Connection c,Map<String,Object> message)throws Exception {
         long conv=lng(message,"conversationId"),seq=lng(message,"conversationSeq"),sender=lng(message,"senderId");
         message.put("senderName",current(c,sender).get("displayName"));
-        List<Map<String,Object>> attachment=rows(c,"SELECT m.id,m.original_name,m.mime_type,m.actual_size,m.sha256 FROM media m JOIN media_bindings b ON b.media_id=m.id WHERE b.message_id=?",message.get("id"));
-        if(!attachment.isEmpty()){Map<String,Object> file=attachment.get(0);if(imageModerationRequired)file.put("moderation",ImageModerationService.read(c,String.valueOf(file.get("id"))));message.put("media",file);message.put("fileName",file.get("originalName"));message.put("size",file.get("actualSize"));}
+        addAttachment(c,message);
         Map<String,Object> counts=one(c,"SELECT count(*) AS recipient_count,sum(CASE WHEN last_delivered_seq>=? THEN 1 ELSE 0 END) AS delivered_by_count,sum(CASE WHEN last_read_seq>=? THEN 1 ELSE 0 END) AS read_by_count FROM conversation_members WHERE conversation_id=? AND user_id<>? AND left_at IS NULL AND visible_from_seq<=?",seq,seq,conv,sender,seq);
         message.putAll(counts);
+        setReceiptStatus(message);
+    }
+    private void addAttachment(Connection c, Map<String,Object> message) throws Exception {
+        List<Map<String,Object>> attachment=rows(c,"SELECT m.id,m.original_name,m.mime_type,m.actual_size,m.sha256 FROM media m JOIN media_bindings b ON b.media_id=m.id WHERE b.message_id=?",message.get("id"));
+        if(!attachment.isEmpty()){Map<String,Object> file=attachment.get(0);if(imageModerationRequired)file.put("moderation",ImageModerationService.read(c,String.valueOf(file.get("id"))));message.put("media",file);message.put("fileName",file.get("originalName"));message.put("size",file.get("actualSize"));}
+    }
+    private static void setReceiptStatus(Map<String,Object> message) {
+        var counts = message;
         long read=counts.get("readByCount")==null?0:lng(counts,"readByCount"),delivered=counts.get("deliveredByCount")==null?0:lng(counts,"deliveredByCount");
         message.put("status",read>0?"READ":delivered>0?"DELIVERED":"STORED");
     }

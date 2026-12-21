@@ -87,7 +87,7 @@ public final class ServerMonitor {
 
             JPanel netInfoBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
             netInfoBox.setOpaque(false);
-            JLabel portsLabel = new JLabel("TCP/TLS: " + server.tcpPort() + "  |  UDP Discovery: " + server.discoveryPort() + "  |  Typing: " + server.typingPort());
+            JLabel portsLabel = new JLabel("TCP: " + server.tcpPort() + "  |  UDP Discovery: " + server.discoveryPort() + "  |  Typing: " + server.typingPort());
             portsLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
             portsLabel.setForeground(TEXT_MUTED);
             netInfoBox.add(portsLabel);
@@ -129,6 +129,8 @@ public final class ServerMonitor {
                 @Override public boolean isCellEditable(int r, int c) { return false; }
             };
             JTable sessionTable = new JTable(sessionModel);
+            // Keep the full UUID separately; the table displays a short prefix for readability.
+            List<String> sessionIds = new ArrayList<>();
             sessionTable.setBackground(BG_SURFACE);
             sessionTable.setForeground(TEXT_MAIN);
             sessionTable.setRowHeight(32);
@@ -149,7 +151,7 @@ public final class ServerMonitor {
             kickBtn.addActionListener(e -> {
                 int row = sessionTable.getSelectedRow();
                 if (row >= 0) {
-                    String connId = String.valueOf(sessionModel.getValueAt(row, 0));
+                    String connId = row < sessionIds.size() ? sessionIds.get(row) : "";
                     String uname = String.valueOf(sessionModel.getValueAt(row, 1));
                     if (JOptionPane.showConfirmDialog(frame, "Ngắt kết nối của " + uname + "?", "Xác nhận", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
                         server.disconnectSession(connId);
@@ -260,7 +262,7 @@ public final class ServerMonitor {
                     new EmptyBorder(10, 16, 10, 16)
             ));
 
-            JLabel pathLabel = new JLabel("Database: " + config.databasePath().toAbsolutePath());
+            JLabel pathLabel = new JLabel("Database: " + config.databaseLabel());
             pathLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
             pathLabel.setForeground(TEXT_MUTED);
 
@@ -318,7 +320,7 @@ public final class ServerMonitor {
             actions.add(exportLogBtn);
             actions.add(stopBtn);
 
-            footer.add(pathLabel, BorderLayout.WEST);
+            footer.add(pathLabel, BorderLayout.CENTER);
             footer.add(actions, BorderLayout.EAST);
             root.add(footer, BorderLayout.SOUTH);
 
@@ -334,7 +336,7 @@ public final class ServerMonitor {
             // Log ban đầu
             fullLogs.add(new LogEntry(LocalDateTime.now().format(TIME_FMT), "INFO", "SafeChat Server khởi động trên cổng TCP " + server.tcpPort()));
             fullLogs.add(new LogEntry(LocalDateTime.now().format(TIME_FMT), "INFO", "UDP Discovery listening on " + server.discoveryPort() + ", Typing on " + server.typingPort()));
-            fullLogs.add(new LogEntry(LocalDateTime.now().format(TIME_FMT), "INFO", "Cơ sở dữ liệu SQLite: " + config.databasePath().toAbsolutePath()));
+            fullLogs.add(new LogEntry(LocalDateTime.now().format(TIME_FMT), "INFO", "Cơ sở dữ liệu: " + config.databaseLabel()));
             renderLogs.run();
 
             // Timer cập nhật số liệu thời gian thực
@@ -386,7 +388,9 @@ public final class ServerMonitor {
                 // Cập nhật danh sách sessions
                 List<SocialServer.ClientSessionInfo> sessions = server.activeSessions();
                 sessionModel.setRowCount(0);
+                sessionIds.clear();
                 for (SocialServer.ClientSessionInfo s : sessions) {
+                    sessionIds.add(s.connectionId());
                     sessionModel.addRow(new Object[]{
                             s.connectionId().substring(0, Math.min(8, s.connectionId().length())) + "...",
                             s.username().isBlank() ? "(Chưa đăng nhập)" : s.username(),

@@ -10,7 +10,7 @@ class SocialServiceTest {
     SocialService service;
     long a,b,c;
     @BeforeEach void setup()throws Exception {
-        db=new SocialDatabase(dir.resolve("social.db"));
+        db=TestStorage.open(dir.resolve("social.db"));
         service=new SocialService(db);
         a=register("alice");
         b=register("bobby");
@@ -62,7 +62,7 @@ class SocialServiceTest {
         assertCode("FRIENDSHIP_REQUIRED",()->call(a,"MESSAGE_SEND",Map.of("conversationId",id,"clientMessageId",UUID.randomUUID().toString(),"content","blocked")));
         assertEquals(1,((List<?>)call(b,"MESSAGE_HISTORY",Map.of("conversationId",id)).get("items")).size());
         db.close();
-        db=new SocialDatabase(dir.resolve("social.db"));
+        db=TestStorage.open(dir.resolve("social.db"));
         service=new SocialService(db);
         assertEquals(1,((List<?>)call(b,"MESSAGE_HISTORY",Map.of("conversationId",id)).get("items")).size());
     }

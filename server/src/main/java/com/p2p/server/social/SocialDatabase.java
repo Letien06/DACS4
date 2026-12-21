@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Connections are confined to a bounded writer or two snapshot reader workers. */
 public final class SocialDatabase implements AutoCloseable {
     @FunctionalInterface public interface SqlWork<T> { T run(Connection connection) throws Exception; }
-    private final Connection connection;
+    private Connection connection;
+    private final MySqlSettings mysql;
     private final ArrayBlockingQueue<Connection> readers=new ArrayBlockingQueue<>(2);
     private final ThreadPoolExecutor writer=pool(1,"social-db-write");
     private final ThreadPoolExecutor reader=pool(2,"social-db-read");
@@ -29,6 +30,7 @@ public final class SocialDatabase implements AutoCloseable {
         return c;
     }
     public SocialDatabase(Path path)throws Exception {
+        mysql = null;
         Path absolute=path.toAbsolutePath();if(absolute.getParent()!=null)Files.createDirectories(absolute.getParent());
         connection=open(absolute,false);
         try {
@@ -56,6 +58,51 @@ public final class SocialDatabase implements AutoCloseable {
             try{connection.close();}catch(SQLException closeFailure){failure.addSuppressed(closeFailure);}throw failure;
         }
     }
+    public SocialDatabase(MySqlSettings settings) throws Exception {
+        mysql = Objects.requireNonNull(settings);
+        connection = mysql.connect(false);
+        try {
+            initializeMySql(connection);
+            readers.add(mysql.connect(true));
+            readers.add(mysql.connect(true));
+        } catch (Exception failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private static void initializeMySql(Connection conn) throws Exception {
+        String schema;
+        try (var input = SocialDatabase.class.getResourceAsStream("/mysql/schema.sql")) {
+            if (input == null) throw new SQLException("Missing MySQL schema");
+            schema = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        }
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(schema.getBytes(StandardCharsets.UTF_8)));
+        String[] statements = schema.split(";");
+        // DDL commits implicitly in MySQL. Mark a version only after all tables exist.
+        try (Statement statement = conn.createStatement()) {
+            statement.execute(statements[0]);
+            try (ResultSet version = statement.executeQuery("SELECT version, checksum FROM schema_migrations")) {
+                if (version.next()) {
+                    if (version.getInt(1) != 1 || !checksum.equals(version.getString(2)) || version.next())
+                        throw new SQLException("Unsupported or modified SafeChat MySQL schema");
+                    return;
+                }
+            }
+            for (int i = 1; i < statements.length; i++) {
+                if (!statements[i].isBlank()) statement.execute(statements[i]);
+            }
+            SocialService.update(conn, "INSERT INTO schema_migrations VALUES(1,?,?)", checksum, System.currentTimeMillis());
+        }
+    }
+
+    private Connection liveConnection(Connection current, boolean reader) throws SQLException {
+        if (mysql == null || current.isValid(2)) return current;
+        current.close();
+        return mysql.connect(reader);
+    }
+
     private <T>T submit(ThreadPoolExecutor executor,Callable<T> work)throws Exception {
         if(closing.get())throw new SocialException("SERVER_BUSY","Database is closing");
         Future<T> future;
@@ -67,11 +114,47 @@ public final class SocialDatabase implements AutoCloseable {
     }
     public <T>T read(SqlWork<T> work)throws Exception {
         Connection nested=context.get();if(nested!=null)return work.run(nested);
-        return submit(reader,()->{Connection c=readers.take();context.set(c);try{c.setAutoCommit(false);try{return work.run(c);}finally{c.rollback();c.setAutoCommit(true);}}finally{context.remove();readers.put(c);}});
+        return submit(reader, () -> {
+            Connection current = readers.take();
+            try {
+                current = liveConnection(current, true);
+                context.set(current);
+                current.setAutoCommit(false);
+                try { return work.run(current); }
+                finally { current.rollback(); current.setAutoCommit(true); }
+            } finally {
+                context.remove();
+                readers.add(current);
+            }
+        });
     }
-    public <T>T write(SqlWork<T> work)throws Exception {
-        Connection nested=context.get();if(nested!=null){if(nested!=connection)throw new IllegalStateException("Cannot write from a read snapshot");return work.run(nested);}
-        return submit(writer,()->{context.set(connection);connection.setAutoCommit(false);try{T result=work.run(connection);connection.commit();return result;}catch(Exception|Error failure){connection.rollback();throw failure;}finally{connection.setAutoCommit(true);context.remove();}});
+
+    public <T> T write(SqlWork<T> work) throws Exception {
+        Connection nested = context.get();
+        if (nested != null) {
+            if (nested != connection) throw new IllegalStateException("Cannot write from a read snapshot");
+            return work.run(nested);
+        }
+        return submit(writer, () -> {
+            connection = liveConnection(connection, false);
+            connection.setAutoCommit(false);
+            context.set(connection);
+            try {
+                T result = work.run(connection);
+                connection.commit();
+                return result;
+            } catch (Exception | Error failure) {
+                try { connection.rollback(); }
+                catch (SQLException rollback) {
+                    failure.addSuppressed(rollback);
+                    connection.close();
+                }
+                throw failure;
+            } finally {
+                context.remove();
+                if (!connection.isClosed()) connection.setAutoCommit(true);
+            }
+        });
     }
     public synchronized void close()throws SQLException {
         if(context.get()!=null)throw new IllegalStateException("Close outside database callbacks");
@@ -81,7 +164,7 @@ public final class SocialDatabase implements AutoCloseable {
             for(ThreadPoolExecutor executor:List.of(writer,reader)) {
                 for(;;)try{if(executor.awaitTermination(10,TimeUnit.SECONDS))break;}catch(InterruptedException e){interrupted=true;}
             }
-            try(Statement s=connection.createStatement()){s.execute("PRAGMA wal_checkpoint(TRUNCATE)");}
+            if (mysql == null) try(Statement s=connection.createStatement()){s.execute("PRAGMA wal_checkpoint(TRUNCATE)");}
         } finally {
             SQLException failure=null;for(Connection c:readers)try{c.close();}catch(SQLException e){failure=e;}
             try{connection.close();}catch(SQLException e){failure=e;}
@@ -135,11 +218,3 @@ public final class SocialDatabase implements AutoCloseable {
  CREATE INDEX ix_outbox_dispatch ON outbox_events(dispatched_at,created_at);
  """;
 }
-
-
-
-
-
-
-
-

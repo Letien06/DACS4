@@ -1,5 +1,6 @@
-package com.p2p.client.ui.social;
+package com.p2p.client.ui.social.service;
 
+import com.p2p.client.ui.social.Values;
 import com.p2p.client.network.social.SocialClient;
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -10,14 +11,14 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 /** Small session cache. Clearing advances an epoch so late responses cannot restore revoked images. */
-final class ThumbnailCache implements AutoCloseable {
+public final class ThumbnailCache implements AutoCloseable {
     private final ThreadPoolExecutor workers=new ThreadPoolExecutor(2,2,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{Thread t=new Thread(r,"social-thumbnail");t.setDaemon(true);return t;});
     private final LinkedHashMap<String,ImageIcon> cache=new LinkedHashMap<>(64,.75f,true);
     private final Map<String,CompletableFuture<ImageIcon>> pending=new HashMap<>();
     private SocialClient session;private long epoch;private boolean closed;
-    synchronized void bind(SocialClient client){clear();session=client;}
-    synchronized void clear(){epoch++;cache.clear();pending.clear();}
-    void load(String mediaId,int size,Consumer<ImageIcon> ready){
+    public synchronized void bind(SocialClient client){clear();session=client;}
+    public synchronized void clear(){epoch++;cache.clear();pending.clear();}
+    public void load(String mediaId,int size,Consumer<ImageIcon> ready){
         CompletableFuture<ImageIcon> future;long token;SocialClient expected;
         synchronized(this){if(closed||session==null||mediaId==null||mediaId.isBlank())return;token=epoch;expected=session;ImageIcon cached=cache.get(mediaId);if(cached!=null){ready.accept(scale(cached,size));return;}
             future=pending.get(mediaId);if(future==null){if(pending.size()>=64)return;try{future=CompletableFuture.supplyAsync(()->{
@@ -27,6 +28,6 @@ final class ThumbnailCache implements AutoCloseable {
         future.whenComplete((icon,error)->SwingUtilities.invokeLater(()->{synchronized(this){if(closed||session!=expected||epoch!=token)return;pending.remove(mediaId);if(error!=null)return;cache.put(mediaId,icon);while(cache.size()>64)cache.remove(cache.keySet().iterator().next());}ready.accept(scale(icon,size));}));
     }
     private static ImageIcon scale(ImageIcon source,int size){int w=source.getIconWidth(),h=source.getIconHeight();double factor=Math.min(1,Math.min((double)size/w,(double)size/h));if(factor==1)return source;return new ImageIcon(source.getImage().getScaledInstance(Math.max(1,(int)(w*factor)),Math.max(1,(int)(h*factor)),Image.SCALE_SMOOTH));}
-    synchronized int size(){return cache.size();}
+    public synchronized int size(){return cache.size();}
     public synchronized void close(){if(closed)return;closed=true;clear();session=null;workers.shutdownNow();}
 }

@@ -1,6 +1,14 @@
 # 04 — Mô hình dữ liệu, ràng buộc và migration
 
-Schema v2 mục tiêu; đây chưa phải migration có thể chạy ngay. Các DDL mẫu minh họa các ràng buộc khó; cần viết migration đầy đủ và kiểm thử trước khi đưa vào app.
+## Lược đồ MySQL hiện tại
+
+[DDL chạy trên MySQL](../server/src/main/resources/mysql/schema.sql) là nguồn đối chiếu cho 21 bảng InnoDB, gồm 20 bảng dữ liệu và schema_migrations. Máy chủ dùng JDBC với Connector/J. ID số dùng BIGINT, mã tệp dùng VARCHAR(64), chuỗi Unicode dùng utf8mb4. Khóa ngoại bảo đảm tham chiếu, chỉ mục duy nhất có biểu thức bảo toàn điều kiện duy nhất của các bản ghi đang hoạt động.
+
+Công cụ MigrateToMySql đọc SQLite ở chế độ chỉ đọc, kiểm tra tệp READY/ATTACHED và đối chiếu giá trị từng cột trước khi xác nhận giao dịch nhập. Xem [hướng dẫn chạy và phục hồi](../README.md).
+
+## Thiết kế gốc trên SQLite
+
+Các ví dụ DDL, đề xuất migration và kiểu dữ liệu dưới đây mô tả bản thiết kế cũ. Khi triển khai MySQL, dùng schema.sql ở trên.
 
 ## 1. Quy ước
 

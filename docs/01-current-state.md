@@ -40,13 +40,13 @@ Tên file nguồn đầy đủ nằm trong các thư mục `server/src/main/java
 
 | Mức | Vấn đề | Tác động | Hướng xử lý |
 |---|---|---|---|
-| P0 | JOIN không xác thực | Chiếm danh tính, không có owner đáng tin | AuthService, hash, TLS, userId từ session |
+| P0 | JOIN không xác thực | Chiếm danh tính, không có owner đáng tin | AuthService, hash, session userId |
 | P0 | File event forward bất kỳ theo tên | Giả chunk/cancel, không ràng buộc sender/receiver | Transfer FSM, server storage và ACL |
 | P0 | maxClients đếm user đã JOIN | Socket chưa JOIN vô hạn, pool cached không giới hạn | Registry mọi socket, permit, deadline handshake |
 | P0 | `FrameCodec.write` static synchronized | Một stream chậm chặn mọi stream cùng JVM | Codec stateless; writer riêng mỗi connection |
 | P0 | Session.send trực tiếp, broadcast tuần tự | Recipient chậm chặn sender/server | Queue outbound hữu hạn, backpressure |
 | P0 | DB nhiều thao tác chưa transaction | Tạo room có thể không có owner member; race nghiệp vụ | Transaction ở service, constraints |
-| P0 | Plain TCP | Khi thêm password sẽ truyền credential không được bảo vệ | TLS trước khi đưa auth vào demo LAN |
+| P0 | Plain TCP | Credential truyền trên TCP cần được bảo vệ ở môi trường thực tế | Chỉ dùng trong mạng demo kiểm soát; bổ sung transport security trước triển khai công khai |
 | P1 | ACK “Delivered” sau ghi socket | UI báo nhận dù recipient chưa xử lý; retry nhân đôi | STORED ACK + recipient ACK + dedup |
 | P1 | Stop chỉ shutdownNow rồi close DB | Blocking read còn sống; DB đóng trước handler | Close sockets, await workers, close DB cuối |
 | P1 | close guard running false | Lỗi bind/close trước start có thể giữ DB | Lifecycle NEW/RUNNING/STOPPING/CLOSED |
@@ -82,4 +82,5 @@ Một JDBC connection và synchronized hợp lý cho bài tập nhỏ nhưng ser
 2. Chạy Maven test/package và ghi JDK/Maven/commit/kết quả; test hiện có chỉ là baseline v1.
 3. Chạy hai client thật: chat/file, đóng client/server, reconnect; ghi lỗi GUI và tài nguyên.
 4. Audit v1 không phải nghiệm thu mạng xã hội. Bộ test mục tiêu nằm trong [08](08-testing-release.md).
+
 

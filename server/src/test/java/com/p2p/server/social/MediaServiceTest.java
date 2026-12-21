@@ -15,7 +15,7 @@ import java.awt.image.BufferedImage;
 class MediaServiceTest {
  @TempDir Path dir;
  SocialDatabase db;SocialService social;MediaService media;long alice,bob;
- @BeforeEach void setup()throws Exception{db=new SocialDatabase(dir.resolve("social.db"));social=new SocialService(db);alice=register("alice");bob=register("bob");media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);}
+ @BeforeEach void setup()throws Exception{db=TestStorage.open(dir.resolve("social.db"));social=new SocialService(db);alice=register("alice");bob=register("bob");media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);}
  @AfterEach void close()throws Exception{if(media!=null)media.close();if(db!=null)db.close();}
  long register(String name)throws Exception{return ((Number)social.register(Map.of("username",name,"displayName",name,"password","Strong-Password-123")).get("userId")).longValue();}
  Map<String,Object> app(long actor,String type,Map<String,Object> p)throws Exception{return social.execute(actor,type,p,UUID.randomUUID().toString());}
@@ -52,7 +52,7 @@ class MediaServiceTest {
  @Test void restartResumeUsesDurableOffsetAndReplacesOldTransfer()throws Exception{
   byte[] bytes="abcdefghij".getBytes(StandardCharsets.UTF_8);Map<String,Object> t=init(alice,bytes,"CHAT_FILE","text/plain");String old=(String)t.get("transferId"),id=(String)t.get("mediaId");chunk(alice,old,0,Arrays.copyOfRange(bytes,0,4));
   Files.write(dir.resolve("storage/uploads").resolve(id+".part"),new byte[]{99,99},StandardOpenOption.APPEND);
-  media.close();db.close();db=new SocialDatabase(dir.resolve("social.db"));social=new SocialService(db);media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);
+  media.close();db.close();db=TestStorage.open(dir.resolve("social.db"));social=new SocialService(db);media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);
   code("HASH_MISMATCH",()->call(alice,"MEDIA_UPLOAD_RESUME",Map.of("mediaId",id,"size",bytes.length,"sha256","0".repeat(64))));
   Map<String,Object> resumed=call(alice,"MEDIA_UPLOAD_RESUME",Map.of("mediaId",id,"size",bytes.length,"sha256",hash(bytes)));assertEquals(4L,((Number)resumed.get("acknowledgedOffset")).longValue());assertEquals(4,Files.size(dir.resolve("storage/uploads").resolve(id+".part")));assertNotEquals(old,resumed.get("transferId"));
   code("INVALID_STATE",()->chunk(alice,old,4,Arrays.copyOfRange(bytes,4,10)));chunk(alice,(String)resumed.get("transferId"),4,Arrays.copyOfRange(bytes,4,10));assertEquals("READY",call(alice,"MEDIA_UPLOAD_COMMIT",Map.of("transferId",resumed.get("transferId"))).get("state"));
@@ -84,7 +84,7 @@ class MediaServiceTest {
   byte[] bytes="resume durable".getBytes(StandardCharsets.UTF_8);Map<String,Object> initial=init(alice,bytes,"CHAT_FILE","text/plain");chunk(alice,(String)initial.get("transferId"),0,Arrays.copyOf(bytes,4));
   String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("mediaId",initial.get("mediaId"),"size",bytes.length,"sha256",hash(bytes));
   Map<String,Object> first=media.execute(alice,"MEDIA_UPLOAD_RESUME",payload,key);
-  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_UPLOAD_RESUME' AND key=?",alice,key);return null;});
+  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_UPLOAD_RESUME' AND `key`=?",alice,key);return null;});
   Map<String,Object> retry=media.execute(alice,"MEDIA_UPLOAD_RESUME",payload,key);
   assertEquals(first.get("transferId"),retry.get("transferId"));assertEquals(2,db.<Integer>read(c->SocialService.rows(c,"SELECT id FROM file_transfers WHERE media_id=?",initial.get("mediaId")).size()).intValue());
  }
@@ -96,7 +96,7 @@ class MediaServiceTest {
  }
  @Test void downloadIntentGapDoesNotDuplicateAndRestartReplayIsControlled()throws Exception{
   String id=attachedChat("recover".getBytes(StandardCharsets.UTF_8));String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("mediaId",id);Map<String,Object> first=media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key);
-  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_DOWNLOAD_INIT' AND key=?",bob,key);return null;});
+  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_DOWNLOAD_INIT' AND `key`=?",bob,key);return null;});
   assertEquals(first.get("transferId"),media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key).get("transferId"));
   media.close();media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);Map<String,Object> replay=media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key);assertEquals(Boolean.TRUE,replay.get("requiresResume"));assertEquals("FAILED",replay.get("state"));
  }

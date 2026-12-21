@@ -3,7 +3,6 @@ import com.p2p.common.social.*;
 import com.p2p.server.network.social.UdpService;
 import com.p2p.server.network.social.ServerMonitor;
 import com.p2p.server.ops.ApplicationLock;
-import javax.net.ssl.*;
 import java.io.*;
 import java.net.*;
 import java.nio.file.*;
@@ -12,7 +11,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.*;
-/** Central authenticated TCP/TLS runtime. Legacy MiniChat remains separately runnable. */
+/** Central authenticated plain TCP runtime. Legacy MiniChat remains separately runnable. */
 public final class SocialServer implements AutoCloseable, UdpService.Host {
     private static final Logger LOG = Logger.getLogger(SocialServer.class.getName());
     private final Config config;
@@ -28,13 +27,25 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
     private final AtomicBoolean closed = new AtomicBoolean(), started = new AtomicBoolean();
     private final RateLimits limits = new RateLimits();
+    private final CallSignals calls = new CallSignals();
     private final ApplicationLock applicationLock;
-    private SSLServerSocket listener;
+    private ServerSocket listener;
     private UdpService udp;
-    public record Config(Path databasePath, Path storageRoot, String bind, int tcpPort, int discoveryPort, int typingPort, int maxConnections, SSLContext tls, long userQuota, long serverQuota, boolean imageModerationRequired) {
+    public record Config(Path databasePath, Path storageRoot, String bind, int tcpPort, int discoveryPort, int typingPort, int maxConnections, long userQuota, long serverQuota, boolean imageModerationRequired, MySqlSettings mysql) {
+        public Config(Path databasePath, Path storageRoot, String bind, int tcpPort, int discoveryPort,
+                      int typingPort, int maxConnections, long userQuota, long serverQuota, boolean imageModerationRequired) {
+            this(databasePath, storageRoot, bind, tcpPort, discoveryPort, typingPort, maxConnections,
+                    userQuota, serverQuota, imageModerationRequired, null);
+        }
+        public SocialDatabase openDatabase() throws Exception {
+            return mysql == null ? new SocialDatabase(databasePath) : new SocialDatabase(mysql);
+        }
+        public String databaseLabel() {
+            return mysql == null ? "SQLite " + databasePath.toAbsolutePath() : mysql.toString();
+        }
         /** Compatibility constructor for the inherited application's isolated test fixtures. */
-        public Config(Path databasePath, Path storageRoot, String bind, int tcpPort, int discoveryPort, int typingPort, int maxConnections, SSLContext tls, long userQuota, long serverQuota) {
-            this(databasePath,storageRoot,bind,tcpPort,discoveryPort,typingPort,maxConnections,tls,userQuota,serverQuota,false);
+        public Config(Path databasePath, Path storageRoot, String bind, int tcpPort, int discoveryPort, int typingPort, int maxConnections, long userQuota, long serverQuota) {
+            this(databasePath,storageRoot,bind,tcpPort,discoveryPort,typingPort,maxConnections,userQuota,serverQuota,false);
         }
         public static Config load(Path file) throws Exception {
             Properties p = new Properties();
@@ -42,9 +53,12 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
                 p.load(in);
             }
             Path base = file.toAbsolutePath().getParent().resolve(p.getProperty("app.root", "../..")).normalize();
-            String password = System.getenv("SOCIAL_TLS_PASSWORD");
-            if (password == null || password.length() < 6) throw new IllegalArgumentException("Set SOCIAL_TLS_PASSWORD for server keystore");
-            return new Config(base.resolve(p.getProperty("database.path", "data/social-network.db")), base.resolve(p.getProperty("storage.root", "data/media")), p.getProperty("server.bind", "0.0.0.0"), integer(p,"server.tcp.port",5000,1,65535),integer(p,"server.udp.discovery.port",5001,1,65535), integer(p,"server.udp.realtime.port",5002,1,65535),integer(p,"server.max.connections",50,1,100), TlsContexts.server(base.resolve(p.getProperty("tls.key.store", "config/tls/server.p12")), password.toCharArray()), longValue(p,"media.user.quota.bytes",200L*1024*1024),longValue(p,"media.server.quota.bytes",10L*1024*1024*1024),true);
+            String engine = p.getProperty("database.engine", "sqlite");
+            if (!Set.of("mysql", "sqlite").contains(engine)) throw new IOException("Unknown database.engine");
+            MySqlSettings mysql = engine.equals("mysql")
+                    ? new MySqlSettings(base.resolve(p.getProperty("database.mysql.client", "data/mysql-local/client.local")))
+                    : null;
+            return new Config(base.resolve(p.getProperty("database.path", "data/social-network.db")), base.resolve(p.getProperty("storage.root", "data/media")), p.getProperty("server.bind", "0.0.0.0"), integer(p,"server.tcp.port",5000,1,65535),integer(p,"server.udp.discovery.port",5001,1,65535), integer(p,"server.udp.realtime.port",5002,1,65535),integer(p,"server.max.connections",50,1,100), longValue(p,"media.user.quota.bytes",200L*1024*1024),longValue(p,"media.server.quota.bytes",10L*1024*1024*1024),true,mysql);
         }
         private static int integer(Properties p,String key,int fallback,int min,int max) {
             int v = Integer.parseInt(p.getProperty(key,String.valueOf(fallback)));
@@ -69,7 +83,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         storage = new ThreadPoolExecutor(4,4,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128), r -> new Thread(r,"social-storage"),new ThreadPoolExecutor.AbortPolicy());
         SocialDatabase opened=null;
         try {
-            db = opened = new SocialDatabase(config.databasePath());
+            db = opened = config.openDatabase();
             service = new SocialService(db);
             service.setPresenceProvider(id->users.containsKey(id));
             media = new MediaService(db,service,config.storageRoot(),config.userQuota(),config.serverQuota(),config.imageModerationRequired()?classifier:null);
@@ -171,11 +185,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
     public void start() throws Exception {
         if (!started.compareAndSet(false,true) || closed.get()) throw new IllegalStateException("Server already started/closed");
         try {
-            listener=(SSLServerSocket)config.tls().getServerSocketFactory().createServerSocket();
-            listener.setEnabledProtocols(new String[] {
-                "TLSv1.3","TLSv1.2"
-            }
-            );
+            listener=new ServerSocket();
             listener.bind(new InetSocketAddress(config.bind(),config.tcpPort()));
             udp=new UdpService(this,"social-java-v2","VKU Social",tcpPort(),config.discoveryPort(),config.typingPort());
             udp.start();
@@ -194,10 +204,10 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
                 }
             }
             ,5,5,TimeUnit.SECONDS);
-            LOG.info("VKU Social TLS="+tcpPort()+" UDP discovery="+discoveryPort()+" typing="+typingPort()+" database="+config.databasePath().toAbsolutePath());
+            LOG.info("VKU Social TCP="+tcpPort()+" UDP discovery="+discoveryPort()+" typing="+typingPort()+" database="+config.databaseLabel());
             while(!closed.get()) {
                 try {
-                    SSLSocket socket=(SSLSocket)listener.accept();
+                    Socket socket=listener.accept();
                     if(!permits.tryAcquire()) {
                         socket.close();
                         continue;
@@ -223,7 +233,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
     }
     private Map<String,Object> hello() {
         Map<String,Boolean> capabilities=new LinkedHashMap<>();
-        for(String s:List.of("auth","profiles","relations","posts","directChat","media","notifications","udpDiscovery","groups","receipts","udpTyping","moderation","transferResume"))capabilities.put(s,true);
+        for(String s:List.of("auth","profiles","relations","posts","directChat","media","notifications","udpDiscovery","groups","receipts","udpTyping","moderation","transferResume","p2pCalls"))capabilities.put(s,true);
         return Map.of("selectedVersion",2,"serverId","social-java-v2","serverTime",System.currentTimeMillis(),"heartbeatIntervalMs",15000, "capabilities",capabilities,"limits",Map.of("maxFrameBytes",WireCodec.MAX_FRAME_BYTES,"pageSize",20,"maxPageSize",50,"imageMaxBytes",5242880,"fileMaxBytes",26214400));
     }
     private void handle(Connection c,WireMessage request) {
@@ -303,6 +313,10 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
                 return;
             }
             if(!type.equals("MEDIA_UPLOAD_CHUNK")&&!type.equals("MEDIA_DOWNLOAD_ACK"))limits.check("requests:"+c.userId,180,60000);
+            if(type.equals("CALL_SIGNAL")) {
+                c.send(WireMessage.response(request,calls.handle(c,current,p)));
+                return;
+            }
             if(type.equals("MESSAGE_SEND"))limits.check("messages:"+c.userId,60,60000);
             if(type.equals("POST_CREATE"))limits.check("posts:"+c.userId,10,60000);
             if(type.equals("COMMENT_CREATE"))limits.check("comments:"+c.userId,30,60000);
@@ -510,6 +524,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         }
     }
     private void monitor() {
+        calls.expire();
         long now=System.nanoTime();
         for(Connection c:connections.values()) {
             if(c.draining) {
@@ -547,6 +562,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         c.pumps.clear();
         c.postWatches.clear();
         if(id!=0) {
+            calls.disconnected(c,id);
             media.disconnected(id,c.id);
             presenceChanged(id);
         }
@@ -597,7 +613,7 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
     }
     private final class Connection implements AutoCloseable {
         final String id=UUID.randomUUID().toString();
-        final SSLSocket socket;
+        final Socket socket;
         final long created=System.nanoTime();
         volatile long lastRead=created,userId,authVersion,udpEpoch,drainStarted;
         volatile boolean negotiated,draining;
@@ -607,13 +623,11 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         final ConcurrentMap<String,PumpWork> pumps=new ConcurrentHashMap<>();
         final ArrayDeque<byte[]> high=new ArrayDeque<>(),low=new ArrayDeque<>();
         int bytes;
-        Connection(SSLSocket socket) {
+        Connection(Socket socket) {
             this.socket=socket;
         }
         void read() {
             try {
-                socket.setSoTimeout(5000);
-                socket.startHandshake();
                 socket.setSoTimeout(15000);
                 socket.setTcpNoDelay(true);
                 io.execute(this::write);
@@ -706,9 +720,6 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         }
         private void closeTransport(boolean abortive) {
             try {
-                // JSSE waits for the write lock to emit close_notify. A stalled peer must
-                // not hold the dispatcher/shutdown behind that lock. Drained replies
-                // keep a graceful TLS close so the final response is not lost to a reset.
                 if(abortive)socket.setSoLinger(true,0);
                 socket.close();
             }catch(IOException ignored){}
@@ -716,6 +727,188 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
     }
     private static final class PumpWork {
         final AtomicBoolean scheduled=new AtomicBoolean(),pending=new AtomicBoolean();
+    }
+    private enum CallAction { INVITE, ACCEPT, REJECT, BUSY, HANGUP }
+    private record CallEndpoint(Connection connection,long userId,String displayName) {
+        String host() {
+            return connection.socket.getInetAddress().getHostAddress();
+        }
+    }
+    private static final class PeerCall {
+        final UUID id;
+        final long conversation;
+        final boolean video;
+        final CallEndpoint caller,callee;
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+        boolean accepted;
+        PeerCall(UUID id,long conversation,boolean video,CallEndpoint caller,CallEndpoint callee) {
+            this.id=id;
+            this.conversation=conversation;
+            this.video=video;
+            this.caller=caller;
+            this.callee=callee;
+        }
+    }
+    private final class CallSignals {
+        private static final int MAX_RECENT_IDS=4096;
+        private static final String REQUIRED_FIELDS="action,targetUserId,conversationId,callId";
+        private final Map<Long,PeerCall> byUser=new HashMap<>();
+        private final Map<UUID,Long> recentIds=new HashMap<>();
+
+        synchronized Map<String,Object> handle(Connection connection,Map<String,Object> current,Map<String,Object> payload)throws Exception {
+            CallAction action=CallAction.valueOf(String.valueOf(payload.get("action")));
+            SocialService.fields(payload,REQUIRED_FIELDS+switch(action) {
+                case INVITE -> ",udpPort,videoPort,isVideo";
+                case ACCEPT -> ",udpPort,videoPort";
+                default -> "";
+            });
+            long actor=SocialService.lng(current,"id");
+            long target=positiveInteger(payload,"targetUserId");
+            long conversation=positiveInteger(payload,"conversationId");
+            String callId=SocialService.text(payload,"callId",36,false);
+            UUID id=UUID.fromString(callId);
+            if(actor==target||!id.toString().equalsIgnoreCase(payload.get("callId").toString()))
+                throw SocialService.error("INVALID_REQUEST");
+            if(!available(connection,actor))return undelivered("INACTIVE");
+            try {
+                if(action==CallAction.INVITE)limits.check("call-invite:"+actor,8,60000);
+                else limits.check("call-action:"+actor,30,60000);
+            }
+            catch(SocialException e) {
+                return undelivered(e.code());
+            }
+
+            Connection targetConnection=users.get(target);
+            CallEndpoint sender=new CallEndpoint(connection,actor,(String)current.get("displayName"));
+            PeerCall call=byUser.get(actor);
+            if(action==CallAction.INVITE) {
+                boolean video=SocialService.bool(payload,"isVideo");
+                Map<String,Object> ports=ports(payload,video);
+                if(!service.canCall(actor,connection.authVersion,target,targetConnection==null?0:targetConnection.authVersion,conversation))
+                    return undelivered("INACTIVE");
+                if(!available(targetConnection,target))return undelivered("OFFLINE");
+                if(call!=null||byUser.containsKey(target))return undelivered("BUSY");
+                long now=System.nanoTime();
+                pruneRecentIds(now);
+                if(recentIds.containsKey(id))return undelivered("INACTIVE");
+                if(recentIds.size()>=MAX_RECENT_IDS)return undelivered("RATE_LIMITED");
+                Map<String,Object> targetProfile=service.user(target);
+                CallEndpoint recipient=new CallEndpoint(targetConnection,target,(String)targetProfile.get("displayName"));
+                call=new PeerCall(id,conversation,video,sender,recipient);
+                byUser.put(actor,call);
+                byUser.put(target,call);
+                // An active ID has no replay expiry until the call ends.
+                recentIds.put(id,null);
+                if(deliver(call,sender,recipient,action,ports))return Map.of("delivered",true);
+                remove(call);
+                return undelivered("OFFLINE");
+            }
+
+            if(call==null||!call.id.equals(id)||call.conversation!=conversation)return undelivered("INACTIVE");
+            boolean fromCaller=call.caller.connection==connection;
+            CallEndpoint recipient=fromCaller?call.callee:call.caller;
+            if((!fromCaller&&call.callee.connection!=connection)||recipient.userId!=target)
+                return undelivered("INACTIVE");
+            if(System.nanoTime()-call.deadline>=0) {
+                end(call,"TIMEOUT");
+                return undelivered("INACTIVE");
+            }
+            if(action!=CallAction.HANGUP&&(fromCaller||call.accepted))return undelivered("INACTIVE");
+            Map<String,Object> details=action==CallAction.ACCEPT?ports(payload,call.video):Map.of();
+            if(!available(targetConnection,target)||targetConnection!=recipient.connection) {
+                end(call,"DISCONNECTED");
+                return undelivered("OFFLINE");
+            }
+            if(!service.canCall(actor,connection.authVersion,target,targetConnection.authVersion,conversation)) {
+                end(call,"INACTIVE");
+                return undelivered("INACTIVE");
+            }
+            if(action==CallAction.ACCEPT) {
+                call.accepted=true;
+                call.deadline=System.nanoTime()+TimeUnit.HOURS.toNanos(4);
+            } else {
+                remove(call);
+            }
+            if(deliver(call,sender,recipient,action,details))return Map.of("delivered",true);
+            remove(call);
+            return undelivered("OFFLINE");
+        }
+
+        private long positiveInteger(Map<String,Object> payload,String key)throws SocialException {
+            Object value=payload.get(key);
+            if(!(value instanceof Integer||value instanceof Long)||((Number)value).longValue()<=0)
+                throw SocialService.error("INVALID_REQUEST");
+            return ((Number)value).longValue();
+        }
+        private Map<String,Object> ports(Map<String,Object> payload,boolean video)throws SocialException {
+            long audio=positiveInteger(payload,"udpPort");
+            long camera=video?positiveInteger(payload,"videoPort"):0;
+            Object voicePort=payload.get("videoPort");
+            boolean invalidVoicePort=!video&&payload.containsKey("videoPort")
+                    &&!Integer.valueOf(0).equals(voicePort)&&!Long.valueOf(0).equals(voicePort);
+            if(audio>65535||camera>65535||audio==camera||invalidVoicePort)
+                throw SocialService.error("INVALID_REQUEST");
+            return Map.of("udpPort",audio,"videoPort",camera);
+        }
+        private boolean available(Connection connection,long user) {
+            return connection!=null&&users.get(user)==connection&&!connection.dead.get()
+                    &&!connection.revoked.get()&&!connection.draining;
+        }
+        private Map<String,Object> undelivered(String reason) {
+            return Map.of("delivered",false,"reason",reason);
+        }
+        private boolean deliver(PeerCall call,CallEndpoint sender,CallEndpoint recipient,CallAction action,Map<String,Object> details) {
+            if(!available(recipient.connection,recipient.userId))return false;
+            Map<String,Object> event=SocialService.map("action",action.name(),"callId",call.id.toString(),
+                    "conversationId",call.conversation,"targetUserId",recipient.userId,"senderId",sender.userId,
+                    "senderHost",sender.host(),"callerName",sender.displayName,"isVideo",call.video);
+            event.putAll(details);
+            try {
+                recipient.connection.send(WireMessage.event("CALL_SIGNAL",event));
+                return true;
+            }
+            catch(IOException e) {
+                recipient.connection.close();
+                return false;
+            }
+        }
+        private void remove(PeerCall call) {
+            if(byUser.remove(call.caller.userId,call)) {
+                byUser.remove(call.callee.userId,call);
+                recentIds.put(call.id,System.nanoTime()+TimeUnit.MINUTES.toNanos(5));
+            }
+        }
+        private void end(PeerCall call,String reason) {
+            remove(call);
+            Map<String,Object> details=Map.of("reason",reason);
+            deliver(call,call.caller,call.callee,CallAction.HANGUP,details);
+            deliver(call,call.callee,call.caller,CallAction.HANGUP,details);
+        }
+        private void pruneRecentIds(long now) {
+            recentIds.values().removeIf(deadline->deadline!=null&&now-deadline>=0);
+        }
+        synchronized void disconnected(Connection connection,long actor) {
+            PeerCall call=byUser.get(actor);
+            if(call!=null&&(call.caller.connection==connection||call.callee.connection==connection))
+                end(call,"DISCONNECTED");
+        }
+        synchronized void expire() {
+            if(closed.get())return;
+            long now=System.nanoTime();
+            pruneRecentIds(now);
+            for(PeerCall call:new HashSet<>(byUser.values())) {
+                if(byUser.get(call.caller.userId)!=call)continue;
+                try {
+                    if(now-call.deadline>=0)end(call,"TIMEOUT");
+                    else if(!service.canCall(call.caller.userId,call.caller.connection.authVersion,
+                            call.callee.userId,call.callee.connection.authVersion,call.conversation))
+                        end(call,"INACTIVE");
+                }
+                catch(Exception e) {
+                    LOG.log(Level.WARNING,"Could not verify call authorization",e);
+                }
+            }
+        }
     }
     private static final class RateLimits {
         final Map<String,Window> windows=new HashMap<>();

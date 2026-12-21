@@ -1,4 +1,4 @@
-package com.p2p.client.ui.social;
+package com.p2p.client.ui.social.service;
 
 import com.p2p.common.social.WireMessage;
 import org.junit.jupiter.api.Test;

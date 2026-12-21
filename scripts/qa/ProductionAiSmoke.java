@@ -9,19 +9,29 @@ import java.io.*;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 
-/** Uses the actual production adapter, with no key, to prove fail-closed through TLS. */
+/** Uses the actual production adapter, with no key, to prove fail-closed through TCP. */
 public class ProductionAiSmoke {
     public static void main(String[] args)throws Exception {
         if(System.getenv("OPENAI_API_KEY")!=null&&!System.getenv("OPENAI_API_KEY").isBlank())throw new IllegalStateException("This no-key smoke must run without OPENAI_API_KEY");
         Path root=Path.of(args[0]).toAbsolutePath(),qa=root.resolve("qa/production-ai");Files.createDirectories(qa);
-        Path db=qa.resolve("smoke-"+UUID.randomUUID()+".db");String password="Production-Smoke-Only-2026";SafeChatDemoSeedTool.seed(db,password);
-        var base=SocialServer.Config.load(root.resolve("server/config/social.properties"));
-        var server=new SocialServer(new SocialServer.Config(db,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,base.tls(),10*1024*1024,30*1024*1024,true));
+        Path db=qa.resolve("smoke-"+UUID.randomUUID()+".db");String password="Production-Smoke-Only-2026";
+        String clientFile = System.getenv("SAFECHAT_TEST_CLIENT");
+        MySqlSettings mysql = clientFile == null ? null : new MySqlSettings(Path.of(clientFile));
+        if (mysql == null) SafeChatDemoSeedTool.seed(db,password);
+        else {
+            try (var connection = mysql.connect(false)) {
+                if (!connection.getCatalog().matches("safechat_qa_[0-9a-f]{32}")) throw new IllegalStateException("Expected isolated QA schema");
+            }
+            try (var store = new SocialDatabase(mysql)) {
+                if (!SafeChatDemoSeedTool.seedIfEmpty(store,password)) throw new IllegalStateException("Expected empty QA schema");
+            }
+        }
+
+        var server=new SocialServer(new SocialServer.Config(db,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,mysql));
         Thread serving=new Thread(()->{try{server.start();}catch(Exception e){throw new RuntimeException(e);}});serving.start();
         try {
             long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(server.tcpPort()==0){if(System.nanoTime()>end)throw new AssertionError("Server deadline");Thread.sleep(10);}
-            var tls=TlsContexts.client(root.resolve("config/tls/truststore.p12"),System.getenv("SOCIAL_TLS_PASSWORD").toCharArray());
-            try(var client=new SocialClient("127.0.0.1",server.tcpPort(),tls)) {
+            try(var client=new SocialClient("127.0.0.1",server.tcpPort())) {
                 client.connect().get(5,TimeUnit.SECONDS);call(client,"AUTH_LOGIN",Map.of("username","demo_alice","password",password));
                 @SuppressWarnings("unchecked") var list=(List<Map<String,Object>>)call(client,"CONVERSATION_LIST",Map.of("limit",20)).get("items");
                 Object cid=list.stream().filter(c->"DIRECT".equals(c.get("kind"))).findFirst().orElseThrow().get("conversationId");
@@ -41,7 +51,7 @@ public class ProductionAiSmoke {
                 call(client,"MESSAGE_SEND",Map.of("conversationId",cid,"clientMessageId",UUID.randomUUID().toString(),"content","Text still works with no AI key"));
                 var evidence=Map.of("adapter","production OpenAiImageModerator","apiKeyConfigured",false,"review",review,"unreviewedImageRejected",true,"textContinues",true,"runAt",java.time.Instant.now().toString());
                 Files.writeString(qa.resolve("evidence.json"),Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(evidence));
-                System.out.println("PASS production adapter no key => UNAVAILABLE, TLS attach rejected, text continues");
+                System.out.println("PASS production adapter no key => UNAVAILABLE, TCP transport, text continues");
             }
         }finally{server.close();serving.join(5000);}
     }

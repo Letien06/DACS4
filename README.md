@@ -2,17 +2,51 @@
 
 Đồ án Cơ sở 4 của Lê Cao Sơn Tiến (24IT270, 24SE3).
 
-Ứng dụng chat desktop Java 17 theo mô hình Client–Server. TCP/TLS truyền tài khoản, tin nhắn, lịch sử và tệp. UDP hỗ trợ tìm server LAN và trạng thái đang nhập. Server gọi OpenAI Moderation để cảnh báo ảnh bạo lực, giữ khóa API tại server.
+Ứng dụng chat desktop Java 17 theo mô hình Client–Server với giao diện dựa trên R-Connect. TCP xử lý tài khoản, tin nhắn, lịch sử, tệp và tín hiệu thiết lập cuộc gọi. UDP hỗ trợ trạng thái đang nhập, dò máy chủ LAN ở tầng giao thức và truyền âm thanh, video trực tiếp giữa hai client. Server gọi OpenAI Moderation để cảnh báo ảnh đính kèm có dấu hiệu bạo lực và giữ khóa API tại server.
 
 ## Chạy nhanh trên Windows
 
-1. Cài Java 17 hoặc dùng JBR 17 của IntelliJ; `java` và `keytool` phải có trên PATH.
+1. Cài MySQL Server (đã kiểm tra trên 9.6 cho Windows) và Java 17 hoặc JBR 17 của IntelliJ. `java` và `keytool` phải có trên PATH.
 2. Chạy `CHAT_DEMO.cmd` ở thư mục DACS4, hoặc `scripts/start-demo.ps1` trong thư mục sản phẩm.
-3. Lần đầu tạo TLS riêng trên máy và tài khoản giả lập `demo_alice`, `demo_bob`, `demo_carol`; mật khẩu **SafeChat-Demo-2026** chỉ dành cho demo local.
+3. Tài khoản giả lập `demo_alice`, `demo_bob`, `demo_carol`; mật khẩu **SafeChat-Demo-2026** chỉ dành cho demo local.
 4. Đăng nhập hai cửa sổ bằng alice/bob, vào Trò chuyện, gửi tin nhắn hoặc chọn nhóm học tập.
 5. Dừng server demo bằng `scripts/stop-demo.ps1`. Tắt các client bằng nút đóng cửa sổ.
 
-Script dùng các JAR đã đóng gói; không cần Maven để chạy. Cổng mặc định TCP 5000, UDP 5001/5002. Database và ảnh nằm trong `data`, log demo trong `data/demo-logs`. Không chạy hai server trên cùng database. Không gửi thư mục `config/tls` hoặc `data` lên Git.
+Script dùng các JAR đã đóng gói; không cần Maven để chạy. Cổng mặc định TCP 5000, UDP 5001/5002. MySQL chạy ở 127.0.0.1:3316, tệp đính kèm nằm trong `data/media`, log demo trong `data/demo-logs`. Không chạy hai server trên cùng database. Không gửi thư mục `config` hoặc `data` lên Git.
+
+## MySQL và Workbench
+
+Máy chủ SafeChat lưu dữ liệu bằng MySQL InnoDB, dùng Connector/J qua JDBC. Máy khách vẫn kết nối với SafeChat qua TCP/UDP. Chỉ máy chạy server cần MySQL Server. MySQL Workbench dùng để quản trị và xem dữ liệu.
+
+- Lần đầu, chạy `.\scripts\start-mysql.ps1` từ thư mục sản phẩm. Script tìm bộ cài ở Program Files\MySQL hoặc dùng đường dẫn thư mục bin trong biến `SAFECHAT_MYSQL_BIN`. Script khởi tạo máy chủ riêng ở địa chỉ loopback, không thay đổi dịch vụ MySQL sẵn có. Sau khi khởi động lại máy, mở demo hoặc chạy lại script trước khi dùng Workbench.
+- Trong Workbench, chọn kết nối **SafeChat**. Trên máy mới, tạo kết nối Standard TCP/IP tới `127.0.0.1`, cổng `3316`, user `safechat_user`, schema `safechat`. Dùng mật khẩu tại dòng `password=` của `data/mysql-local/client.local`. Không gửi tệp này, tệp admin hay thư mục dữ liệu cho người khác. Mở `scripts/mysql-check.sql` để đếm tin nhắn theo hội thoại. Workbench 8 có thể báo không hỗ trợ đầy đủ phiên bản máy chủ 9.6.
+- Các bảng được tạo từ [schema.sql](server/src/main/resources/mysql/schema.sql) khi SafeChat mở cơ sở dữ liệu lần đầu. Demo chỉ tạo bộ tài khoản mẫu khi bảng người dùng trống. Không đổi tên hay di chuyển thư mục đã tạo MySQL vì server.ini chứa đường dẫn tuyệt đối.
+- Để nhập một lần từ bản SQLite cũ, dừng server Java, chạy script khởi động MySQL và dùng lệnh sau **trước khi chạy demo**, với schema chưa có dữ liệu và thư mục `data/media` tương ứng. Lệnh từ chối đích đã có bản ghi. Máy đã chuyển dữ liệu thành công không cần chạy lại.
+
+```powershell
+java -cp server/target/server-1.0.0-SNAPSHOT-shaded.jar com.p2p.server.ops.MigrateToMySql server/config/social.properties data/social-network.db
+```
+
+### Sao lưu và phục hồi
+
+Dừng Java server, giữ MySQL hoạt động. Chọn các thư mục mới ngoài thư mục dữ liệu. Bản sao bao gồm SQL, media và danh sách mã SHA-256. Chỉ phục hồi bản sao tin cậy. Không đưa bản sao vào Git hay gói phát hành.
+
+```powershell
+.\scripts\backup-data.ps1 -Destination ..\backups\safechat-snapshot
+.\scripts\restore-data.ps1 -Backup ..\backups\safechat-snapshot -NewDataRoot ..\backups\restored
+```
+
+Phục hồi tạo schema riêng `safechat_restore_*`, ghi tên vào `schema.txt` cạnh thư mục media. Để thử bản phục hồi, tạo bản riêng của client.local trong thư mục được bảo vệ, thay giá trị database bằng tên schema mới. Dùng bản sao social.properties cùng thư mục cấu hình, trỏ database.mysql.client tới tệp riêng, storage.root tới thư mục media phục hồi và database.path tới tệp khóa logic trong thư mục phục hồi. Chạy JAR server với bản cấu hình đó khi server chính đã dừng.
+
+Nếu phải quay lại SQLite, dừng server rồi khôi phục mã, tệp .db và media cùng thời điểm từ bản sao trước chuyển đổi vào thư mục riêng. Không tự động gộp nội dung mới phát sinh trên MySQL vào SQLite.
+
+## Gọi thoại và video trên LAN
+
+1. Đăng nhập hai tài khoản đã kết bạn trên các máy cùng mạng và để cả hai trực tuyến.
+2. Mở cuộc trò chuyện riêng, chọn biểu tượng điện thoại hoặc camera. Ở client còn lại, chọn **Trả lời**.
+3. Cho phép Java truy cập micrô/camera và nhận lưu lượng UDP trên mạng riêng khi hệ điều hành yêu cầu. Khi gọi video, mỗi client cần camera để gửi hình từ thiết bị đó.
+
+Server chuyển tín hiệu mời, trả lời và kết thúc qua TCP. Mỗi client mở cổng UDP động cho âm thanh và video và gửi dữ liệu trực tiếp tới client kia. Hai máy cần truy cập được các cổng UDP của nhau. Mạng có NAT hoặc chặn kết nối trực tiếp có thể ngăn cuộc gọi truyền âm thanh hoặc hình ảnh. Phần AI kiểm tra ảnh đính kèm trong chat.
 
 ## Cấu hình AI trên server
 
@@ -32,16 +66,16 @@ Chưa có khóa API thì chat văn bản và tệp thông thường vẫn hoạt
 
 ## Build và kiểm thử
 
-Chạy `scripts/build-all.ps1 -Offline` khi có `.m2-local`, hoặc bỏ `-Offline` khi cần tải phụ thuộc. Dùng Maven 3.9 và Java 17. Script chạy toàn bộ kiểm thử trước khi tạo shaded JAR. Báo cáo JUnit trong `common/target/surefire-reports`, `server/target/surefire-reports`, `client/target/surefire-reports`.
+Chạy `scripts/test-mysql.ps1 -Offline` để build, kiểm thử với các schema MySQL tạm và chạy hai bài thử trên JAR. Dùng `scripts/build-all.ps1 -Offline` cho bộ kiểm thử tương thích có SQLite khi có `.m2-local`, hoặc bỏ `-Offline` khi cần tải phụ thuộc. Dùng Maven 3.9 và Java 17. Script chạy toàn bộ kiểm thử trước khi tạo shaded JAR. Báo cáo JUnit trong `common/target/surefire-reports`, `server/target/surefire-reports`, `client/target/surefire-reports`.
 
-Các lớp mới gồm OpenAiImageModeratorTest, ImageModerationPolicyTest và SafeChatRuntimeTest. Chúng kiểm tra hợp đồng API, lỗi/timeout, ảnh đổi MIME, quyền xác nhận và chính sách qua TCP/TLS thật. LoadRuntimeTest đo workload nền với AI tắt để tách chi phí chat/file khỏi độ trễ dịch vụ ngoài. Không diễn giải số đo này thành hiệu năng AI.
+Các lớp mới gồm OpenAiImageModeratorTest, ImageModerationPolicyTest và SafeChatRuntimeTest. Chúng kiểm tra hợp đồng API, lỗi/timeout, ảnh đổi MIME, quyền xác nhận và chính sách qua TCP thật. LoadRuntimeTest đo workload nền với AI tắt để tách chi phí chat/file khỏi độ trễ dịch vụ ngoài. Không diễn giải số đo này thành hiệu năng AI.
 
 ## Demo LAN
 
-Tạo TLS với `scripts/init-local.ps1 -LanHost <IP-hoặc-DNS-server>` trên thư mục triển khai mới. Chỉ chia sẻ `truststore.p12` và mật khẩu truststore cho client; giữ `server.p12` ở server. Client nhập địa chỉ server hoặc chọn tìm server LAN. Mở TCP 5000 và UDP 5001/5002 trong firewall theo mạng thực tế. UDP discovery chỉ gợi ý địa chỉ; TLS kiểm tra danh tính server. Chưa nghiệm thu LAN nhiều máy trong phiên phát triển này.
+Nhập địa chỉ IP và cổng TCP của server trên màn hình đăng nhập. Mở TCP 5000 và UDP 5001/5002 trên máy chủ theo cấu hình mạng thực tế. Để gọi thoại/video, cho phép thêm kết nối UDP trực tiếp giữa hai client. Chưa nghiệm thu LAN nhiều máy trong phiên phát triển này.
 
 ## Tài liệu và nguồn kế thừa
 
-Kế hoạch/workflow ở thư mục DACS4; đề cương và báo cáo ở `output/docs`. Source nền lấy từ `D:\AVKU\Lập trình mạng\chat_message`, được sao chép và phát triển trong `chat-java`; phần chat/TLS/UDP/SQLite kế thừa được ghi riêng trong báo cáo. Namespace `com.p2p` giữ tương thích mã nền, không có nghĩa sản phẩm hiện tại sử dụng P2P. Các module bảng tin nền còn source để tham khảo, không nằm trong navigation chính SafeChat.
+Kế hoạch/workflow ở thư mục DACS4; đề cương và báo cáo ở `output/docx`. Source nền lấy từ `D:\AVKU\Lập trình mạng\chat_message`, được sao chép và phát triển trong `chat-java`; phần chat/TCP/UDP/SQLite kế thừa được ghi riêng trong báo cáo. SafeChat dùng Client–Server cho nhắn tin và P2P cho luồng âm thanh/video trong cuộc gọi.
 
 Mã và tài liệu ghi đúng giới hạn hiện tại: cần cấu hình khóa và bộ ảnh có nhãn để đánh giá AI thật; không có số liệu Accuracy/Precision/Recall/F1 đã xác minh.

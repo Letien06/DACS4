@@ -19,12 +19,13 @@ Copy-Item -LiteralPath 'pom.xml','.gitignore','README.md','plan.md','workflow.md
 Copy-Item -LiteralPath 'scripts','docs' -Destination $releaseDirectory -Recurse
 if (Test-Path -LiteralPath 'server/target/qa/performance.json') { Copy-Item -LiteralPath 'server/target/qa/performance.json' -Destination (Join-Path $releaseDirectory 'qa/performance.json') }
 if (Test-Path -LiteralPath 'qa/safechat-smoke/evidence.json') { Copy-Item -LiteralPath 'qa/safechat-smoke/evidence.json' -Destination (Join-Path $releaseDirectory 'qa/smoke-evidence.json') }
+if (Test-Path -LiteralPath 'qa/production-ai/evidence.json') { Copy-Item -LiteralPath 'qa/production-ai/evidence.json' -Destination (Join-Path $releaseDirectory 'qa/production-ai.json') }
 foreach ($module in @('common','server','client')) {
     $qaDirectory=Join-Path $releaseDirectory ('qa/'+$module)
     New-Item -ItemType Directory -Force -Path $qaDirectory | Out-Null
     Get-ChildItem -LiteralPath ($module+'/target/surefire-reports') -Filter 'TEST-*.xml' -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $qaDirectory }
 }
-$sensitive=Get-ChildItem -LiteralPath $releaseDirectory -File -Recurse | Where-Object { $_.Extension -in @('.p12','.jks','.db','.local') -or $_.Name -like '.env*' }
+$sensitive=Get-ChildItem -LiteralPath $releaseDirectory -File -Recurse | Where-Object { $_.Extension -in @('.p12','.jks','.db','.local','.db-wal','.db-shm','.pem','.key') -or $_.Name -like '.env*' }
 if ($sensitive) { throw 'Gói có file nhạy cảm ngoài phạm vi phát hành.' }
 $prefix=$releaseDirectory.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
 $lines=Get-ChildItem -LiteralPath $releaseDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {
@@ -35,4 +36,4 @@ Set-Content -LiteralPath (Join-Path $releaseDirectory 'checksums.sha256') -Value
 $zipPath=$releaseDirectory+'.zip'
 Compress-Archive -LiteralPath $releaseDirectory -DestinationPath $zipPath
 Write-Output ('SafeChat release: '+$zipPath)
-Write-Output 'TLS keys, API keys, databases, uploaded media and Maven cache are excluded.'
+Write-Output 'API keys, databases, uploaded media and Maven cache are excluded.'

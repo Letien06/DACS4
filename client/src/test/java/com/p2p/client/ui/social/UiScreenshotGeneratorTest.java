@@ -12,8 +12,6 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -48,11 +46,13 @@ public class UiScreenshotGeneratorTest {
     @Test
     void generateAllScreenshots() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
-        Path outDir = Path.of("..", "docs", "screenshots").toAbsolutePath().normalize();
+        Path outDir = Path.of(System.getProperty("safechat.screenshotDir", "../docs/screenshots")).toAbsolutePath().normalize();
         Files.createDirectories(outDir);
 
         edt(() -> {
             FlatDarkLaf.setup();
+
+            long sampleTime = Long.getLong("safechat.screenshotTime", System.currentTimeMillis());
 
             // 1. LOGIN SCREENSHOT
             SocialWindow loginWin = new SocialWindow();
@@ -60,6 +60,7 @@ public class UiScreenshotGeneratorTest {
             loginWin.addNotify();
             loginWin.validate();
             saveComponent(loginWin.getContentPane(), outDir.resolve("login.png"));
+            loginWin.shutdown();
             loginWin.dispose();
 
             // 2. CONVERSATION LIST & 3. CHAT VIEW SCREENSHOT
@@ -69,9 +70,9 @@ public class UiScreenshotGeneratorTest {
 
             try {
                 // Mock current user
-                set(chatWin, "authenticated", true);
-                set(chatWin, "currentUser", of("id", 1L, "displayName", "Lê Cao Sơn Tiến", "username", "sontien", "role", "USER"));
-                invoke(chatWin, "showMain", new Class<?>[0]);
+                chatWin.session().setAuthenticated(true);
+                chatWin.session().setCurrentUser(of("id", 1L, "displayName", "Lê Cao Sơn Tiến", "username", "sontien", "role", "USER"));
+                chatWin.shell().showMain();
 
                 // Mock conversation rail items
                 List<Map<String, Object>> convList = List.of(
@@ -84,8 +85,8 @@ public class UiScreenshotGeneratorTest {
                         of("conversationId", 104L, "title", "Nhóm Đồ Án Cơ Sở 4", "kind", "GROUP", "type", "GROUP",
                                 "latestPreview", "Tài liệu thiết kế UI đã hoàn thành.", "lastActivityAt", "2026-10-10T08:30:00", "unreadCount", 0L)
                 );
-                set(chatWin, "conversationCache", convList);
-                invoke(chatWin, "renderConversationRail", new Class<?>[0]);
+                chatWin.conversations().replaceCache(convList);
+                chatWin.conversations().renderConversationRail();
 
                 // Save conversation list focused view
                 chatWin.validate();
@@ -93,34 +94,34 @@ public class UiScreenshotGeneratorTest {
 
                 // Mock active chat
                 Map<String, Object> activeConv = convList.get(0);
-                invoke(chatWin, "openChat", new Class<?>[]{Map.class}, activeConv);
+                chatWin.chatView().openChat(activeConv);
 
                 // Add mock messages
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 1L, "conversationId", 101L, "conversationSeq", 1L,
                         "senderId", 2L, "senderName", "Alice", "content", "Chào cả nhóm! Mọi người đã chuẩn bị xong demo SafeChat chưa?",
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 600000
+                        "status", "READ", "createdAt", sampleTime - 600000
                 ));
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 2L, "conversationId", 101L, "conversationSeq", 2L,
                         "senderId", 3L, "senderName", "Bob", "content", "Mình vừa test xong kiểm duyệt ảnh bạo lực bằng AI trên server, kết quả rất chuẩn!",
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 480000
+                        "status", "READ", "createdAt", sampleTime - 480000
                 ));
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 3L, "conversationId", 101L, "conversationSeq", 3L,
                         "senderId", 1L, "senderName", "Bạn", "content", "Giao diện mới được làm lại theo phong cách hiện đại như Telegram Desktop, rất mượt và trực quan!",
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 300000
+                        "status", "READ", "createdAt", sampleTime - 300000
                 ));
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 4L, "conversationId", 101L, "conversationSeq", 4L,
                         "senderId", 2L, "senderName", "Alice", "content", "Mình gửi tài liệu báo cáo đính kèm đây nhé:",
                         "fileName", "Bao_cao_SafeChat_DACS4.pdf", "mediaId", "doc-101",
                         "media", of("mediaId", "doc-101", "originalName", "Bao_cao_SafeChat_DACS4.pdf", "mimeType", "application/pdf"),
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 120000
+                        "status", "READ", "createdAt", sampleTime - 120000
                 ));
                 // 3a. MOCK ẢNH CÓ DẤU HIỆU BẠO LỰC (WARNING -> TỰ ĐỘNG LÀM MỜ VỚI OVERLAY CẢNH BÁO)
                 ImageIcon violentPhoto = createSampleViolentPhotoImage(280, 175);
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 5L, "conversationId", 101L, "conversationSeq", 5L,
                         "senderId", 3L, "senderName", "Bob",
                         "content", "Ảnh hiện trường vụ việc cần kiểm tra",
@@ -128,12 +129,12 @@ public class UiScreenshotGeneratorTest {
                         "media", of("mediaId", "warn-photo-102", "originalName", "evidence-photo.jpg", "mimeType", "image/jpeg",
                                 "thumbnailIcon", violentPhoto,
                                 "moderation", of("status", "WARNING", "reason", "Phát hiện dấu hiệu bạo lực trực diện (độ tin cậy: 88%)")),
-                        "status", "DELIVERED", "createdAt", System.currentTimeMillis() - 60000
+                        "status", "DELIVERED", "createdAt", sampleTime - 60000
                 ));
 
                 // 3b. MOCK GỬI ẢNH BÌNH THƯỜNG (CLEAR -> HIỂN THỊ TRỰC TIẾP TRONG CHAT NHƯ MESSENGER/TELEGRAM)
                 ImageIcon motorbikePhoto = createSampleMotorbikePhotoImage(200, 310);
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 6L, "conversationId", 101L, "conversationSeq", 6L,
                         "senderId", 1L, "senderName", "Bạn",
                         "content", "Lên đi bạn ơi, trời đang mưa đường ướt nè:",
@@ -141,22 +142,23 @@ public class UiScreenshotGeneratorTest {
                         "media", of("mediaId", "img-bike-202", "originalName", "di_duong_troi_mua.jpg", "mimeType", "image/jpeg",
                                 "thumbnailIcon", motorbikePhoto,
                                 "moderation", of("status", "CLEAR", "reason", "Nội dung an toàn, không phát hiện vi phạm")),
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 15000
+                        "status", "READ", "createdAt", sampleTime - 15000
                 ));
 
                 // 3c. Phản hồi tiếp theo
-                invoke(chatWin, "upsertMessage", new Class<?>[]{Map.class}, of(
+                chatWin.chat().upsertMessage(of(
                         "messageId", 7L, "conversationId", 101L, "conversationSeq", 7L,
                         "senderId", 2L, "senderName", "Alice",
                         "content", "Trời mưa ướt đường trơn, đi cẩn thận nhé bạn!",
-                        "status", "READ", "createdAt", System.currentTimeMillis() - 5000
+                        "status", "READ", "createdAt", sampleTime - 5000
                 ));
 
                 chatWin.setSize(1140, 900);
-                invoke(chatWin, "renderMessages", new Class<?>[]{boolean.class}, true);
+                chatWin.renderer().renderMessages(true);
                 chatWin.validate();
                 saveComponent(chatWin.getContentPane(), outDir.resolve("chat.png"));
                 saveComponent(chatWin.getContentPane(), outDir.resolve("normal-image-chat.png"));
+                chatWin.shutdown();
                 chatWin.dispose();
 
                 // 3d. ẢNH CHỤP CẬN CẢNH: ẢNH BẠO LỰC BỊ LÀM MỜ TRONG CHAT
@@ -268,7 +270,7 @@ public class UiScreenshotGeneratorTest {
                 dStatus.setForeground(Theme.ONLINE);
                 dBrand.add(dLogo); dBrand.add(dTitle); dBrand.add(dStatus);
 
-                JLabel dPorts = new JLabel("TCP/TLS: 5000  |  UDP Discovery: 5001  |  Typing: 5002");
+                JLabel dPorts = new JLabel("TCP: 5000  |  UDP Discovery: 5001  |  Typing: 5002");
                 dPorts.setFont(new Font("Segoe UI", Font.PLAIN, 12));
                 dPorts.setForeground(Theme.MUTED);
 
@@ -594,17 +596,5 @@ public class UiScreenshotGeneratorTest {
         p.add(l, BorderLayout.NORTH);
         p.add(bar, BorderLayout.CENTER);
         return p;
-    }
-
-    private static void set(Object obj, String name, Object val) throws Exception {
-        Field f = obj.getClass().getDeclaredField(name);
-        f.setAccessible(true);
-        f.set(obj, val);
-    }
-
-    private static Object invoke(Object obj, String name, Class<?>[] types, Object... args) throws Exception {
-        Method m = obj.getClass().getDeclaredMethod(name, types);
-        m.setAccessible(true);
-        return m.invoke(obj, args);
     }
 }

@@ -29,7 +29,7 @@ Thanh điều hướng 72–205 px | Danh sách hội thoại 280–340 px | Vù
                                                 └─ panel thông tin tùy chọn khi đủ rộng
 ```
 
-- **Navigation rail:** avatar/tên, Tin nhắn, Nhóm, Bạn bè, Cảnh báo ảnh, Thông báo, Hồ sơ/Cài đặt và TLS/UDP state; ở cửa sổ hẹp thu gọn thành icon có tooltip.
+- **Navigation rail:** avatar/tên, Tin nhắn, Nhóm, Bạn bè, Cảnh báo ảnh, Thông báo, Hồ sơ/Cài đặt và TCP/UDP state; ở cửa sổ hẹp thu gọn thành icon có tooltip.
 - **Conversation list:** tìm kiếm, bộ lọc cá nhân/nhóm, avatar, tên, preview, thời gian, unread badge và presence; preview luôn lấy từ state đã kiểm quyền.
 - **Chat panel:** header có avatar/tên/online, history bubble theo sequence, receipt `PENDING/STORED/DELIVERED/READ`, composer có attachment và progress.
 - **Info panel:** thành viên, tệp/ảnh và action nhóm trong `JSplitPane`; đóng được để ưu tiên chat khi chiều rộng thiếu.
@@ -40,7 +40,7 @@ Mốc kiểm thử chuẩn là **1.120×780**, tối thiểu **900×620**, đồ
 
 | View | Nội dung/hành động | Điều kiện và trạng thái cần xử lý |
 |---|---|---|
-| ServerConnectionPanel | Host, port, tìm server LAN, chọn kết nối | Loading/không tìm thấy/IP sai/timeout/cert không tin; luôn nhập tay được |
+| ServerConnectionPanel | Host, port, tìm server LAN, chọn kết nối | Loading/không tìm thấy/IP sai/timeout/connection failure; luôn nhập tay được |
 | LoginPanel | Username, password, đăng nhập, chuyển đăng ký | Disable khi request pending, lỗi auth chung, đang đăng nhập máy khác, server offline |
 | RegisterPanel | Username, tên hiển thị, password/confirm | Validation trước gửi, duplicate, rate limit; success trở lại login |
 | FeedPanel | Composer, post cards, tải thêm/refresh | Empty feed/loading page/error retry; không nhảy scroll khi bài mới |
@@ -61,7 +61,7 @@ Mốc kiểm thử chuẩn là **1.120×780**, tối thiểu **900×620**, đồ
 
 ### Đăng ký và vào ứng dụng
 
-Chọn server → kiểm kết nối tin cậy → đăng ký → login → load current profile/relationships/conversation/notifications metadata → main screen. Discovery OFFER không cho quyền tự trust certificate; phân phối truststore/fingerprint trước demo theo hướng dẫn kỹ thuật.
+Chọn server → kiểm kết nối TCP → đăng ký → login → load current profile/relationships/conversation/notifications metadata → main screen. Discovery OFFER OFFER chỉ cung cấp host/cổng; phân phối host/cổng trước demo theo hướng dẫn kỹ thuật.
 
 Không giữ login button pending vô hạn. Timeout cho retry có giải thích ngắn. Password field dùng JPasswordField; bỏ char[] sau request, không ghi debug. Tránh thông báo kỹ thuật stacktrace/SQL cho user.
 
@@ -127,3 +127,7 @@ Chưa sửa Java UI theo mục tiêu dưới đây cho đến khi sinh viên duy
 | U4 | Info panel, keyboard, empty/error/loading, polish | checklist cửa sổ chuẩn/tối thiểu |
 
 Mỗi pha giữ nguyên contract TCP/UDP, server policy và nguyên tắc không I/O trên EDT.
+
+
+
+

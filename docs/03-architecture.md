@@ -1,19 +1,19 @@
 # 03 — Kiến trúc, concurrency và vận hành mục tiêu
 
-Thiết kế v2 chưa triển khai. Giữ một server Java 17, TCP/TLS, UDP và SQLite; không cần microservices/REST/web để đáp ứng đề tài Desktop.
+SafeChat dùng một máy chủ Java 17, TCP/UDP và MySQL InnoDB. Máy khách Swing chỉ kết nối tới máy chủ ứng dụng. Các phần thiết kế mở rộng dưới đây cần được đối chiếu với mã triển khai.
 
 ## 1. Sơ đồ thành phần
 
 ```mermaid
 flowchart LR
-  A[Desktop A - Swing] -->|TCP/TLS 5000| T[TcpServer / Dispatcher]
-  B[Desktop B - Swing] -->|TCP/TLS 5000| T
+  A[Desktop A - Swing] -->|TCP 5000| T[TcpServer / Dispatcher]
+  B[Desktop B - Swing] -->|TCP 5000| T
   A -.->|UDP 5001 discovery / 5002 typing| U[UdpServices]
   B -.->|UDP 5001 discovery / 5002 typing| U
   T --> S[Application Services + Policy]
   U --> P[Session Registry + Chat Policy]
   S --> X[Transaction Executor]
-  X --> D[(SQLite)]
+  X --> D[(MySQL)]
   S --> F[Media Storage / Transfer Registry]
   X --> O[Durable Outbox]
   O --> Q[Per-connection Outbound Queues]
@@ -22,6 +22,63 @@ flowchart LR
 ```
 
 Discovery không xác thực; typing cần session TCP đã auth và HMAC. Client không kết nối trực tiếp với nhau. Server operator có dashboard/no-ui; admin nghiệp vụ qua client đăng nhập role ADMIN.
+
+### Tổ chức mã nguồn máy khách Swing
+
+Gói `com.p2p.client.ui.social` chứa cửa sổ chính và năm gói con. `ClientMain` mở `SocialWindow` trên EDT. Cửa sổ khởi tạo các thành phần dùng chung, đổi màn hình qua `setView` và đóng tài nguyên qua `shutdown`.
+
+```text
+client/src/main/java/com/p2p/client/ui/social/
+  SocialWindow.java
+  CallWindow.java
+  HeroPanel.java
+  Values.java
+  view/
+    AuthView.java
+    ShellView.java
+    ConversationListView.java
+    ChatView.java
+    PeopleView.java
+    GroupView.java
+    ProfileView.java
+    SettingsView.java
+    NotificationsView.java
+    AdminView.java
+    PostView.java
+  controller/
+    SessionController.java
+    MessageController.java
+    FriendController.java
+    EventController.java
+    CallController.java
+  model/
+    SessionState.java
+    ChatState.java
+    PendingMessage.java
+  component/
+    UiComponents.java
+    MessageRenderer.java
+    PagedListPanel.java
+    CardPanel.java
+    StackPanel.java
+    WrapLayout.java
+  service/
+    RequestService.java
+    MediaTransfers.java
+    ThumbnailCache.java
+```
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `SessionState`, `ChatState`, `PendingMessage` | Giữ thông tin phiên, lịch sử của phòng đang mở và tin chờ xác nhận. |
+| `AuthView`, `ShellView`, `PeopleView`, `ChatView` và các View khác | Dựng giao diện, nhận thao tác và cập nhật thành phần Swing. |
+| `SessionController`, `EventController`, `FriendController`, `MessageController` | Xử lý xác thực, điều phối sự kiện, quản lý lời mời và gửi lại tin. |
+| `RequestService`, `SocialClient`, `UdpClient` | Điều phối tác vụ nền, trao đổi bản tin TCP và truyền tín hiệu UDP. |
+| `MessageRenderer`, `PagedListPanel`, `UiComponents` | Vẽ tin nhắn, phân trang và tạo điều khiển dùng chung. |
+
+Khi A nhấn **Kết bạn**, `PeopleView.userCard` gọi `FriendController.sendFriendRequest`. `RequestService.mutate` tạo khóa cho thao tác rồi chuyển yêu cầu `FRIEND_REQUEST` tới `SocialClient`. Sau phản hồi, ứng dụng kiểm tra kết nối và gọi hàm cập nhật giao diện trên EDT. Lời mời vẫn chờ B chấp nhận.
+
+Khi A nhấn **Gửi**, `ChatView` gọi `MessageController.sendMessage`. Bộ điều khiển giữ một `PendingMessage` trong `ChatState` trước khi gửi `MESSAGE_SEND`. Khi nhận phản hồi hoặc sự kiện, `ChatState.upsertMessage` gộp dữ liệu theo mã tin. `MessageRenderer` hiển thị kết quả. Nếu mất phản hồi, `retryMessage` tra cứu bằng `MESSAGE_LOOKUP` trước khi gửi lại với cùng mã tin và khóa chống trùng.
 
 ## 2. Phân lớp và cấu trúc dự kiến
 
@@ -45,7 +102,7 @@ server/src/main/java/com/p2p/server/
   events/         outbox dispatcher, invalidation, audience policy
   admin/          bootstrap tool, audit
 client/src/main/java/com/p2p/client/
-  network/        TLS, request futures, timeout, reader/writer, UDP
+  network/        TCP, request futures, timeout, reader/writer, UDP
   service/        auth, feed, chat, profile, media, notification
   state/          current user, connection, paged cache, cursors
   controller/     screen actions và orchestration
@@ -71,23 +128,23 @@ Luồng request: frame decode → envelope/version/schema validation → session
 
 ### Client
 
-- TLS connect/read/write, upload/download/hash/thumbnail chạy nền. Không ghi socket, đọc disk hay query mạng trên Swing EDT.
+- TCP connect/read/write, upload/download/hash/thumbnail chạy nền. Không ghi socket, đọc disk hay query mạng trên Swing EDT.
 - Reader dispatch response tới CompletableFuture theo requestId; event tới service/state, rồi mới invokeLater cập nhật view.
 - File chunk tới TransferService trực tiếp, không đưa Base64 của mọi chunk vào event queue EDT. Progress throttle khoảng 100–200 ms; chỉ UI model nhỏ được post lên EDT.
 - Client outbound queue hữu hạn tương tự server; khi mất kết nối vô hiệu hóa mutation, giữ pending ID trong RAM để tra lại sau login. Không tự gửi lại mutation với ID mới.
 - Reconnect tạo transport mới; không reuse executor đã shutdown trong ChatClient v1.
 
-## 4. SQLite và transaction
+## 4. MySQL và giao dịch
 
 Chọn một **DbWriteExecutor** tuần tự hóa transaction mutation; một write connection chỉ thread đó sử dụng. Read-only queries dùng tối đa 2 connection riêng, mỗi connection không dùng đồng thời bởi nhiều thread. Không chắp transaction bằng các method synchronized trên cùng connection từ nhiều worker.
 
-- Mỗi connection: FK ON, WAL, busy_timeout 5s; `synchronous=FULL` cho dữ liệu cần bền vững, kiểm hiệu năng thực tế.
+- Connector/J kết nối MySQL bằng JDBC. Các bảng InnoDB dùng khóa ngoại, giao dịch REPEATABLE READ và bộ ký tự utf8mb4.
 - Write transaction ngắn: validate quyền có thể thay đổi + mutation + outbox + idempotency. Hash password, checksum, đọc file thực hiện trước/ngoài transaction.
-- `BEGIN IMMEDIATE` cho writer hoặc abstraction JDBC tương đương đã test; rollback mọi exception. Không giữ transaction trong khi chờ socket/UI/file.
+- Dùng commit và rollback của JDBC. Không chờ mạng hoặc dịch vụ AI trong giao dịch ghi.
 - Read policy + fetch trong cùng read transaction/snapshot khi cần đồng nhất; tại dispatch/download còn phải kiểm quyền hiện tại.
 - UNIQUE/CHECK/FK là lớp bảo vệ sau service. Index theo truy vấn cụ thể; không làm mọi index tùy tiện.
 
-SQLite phù hợp một server đồ án. Chỉ đánh giá PostgreSQL P2 khi có số đo bottleneck hoặc yêu cầu nhiều server; việc đổi DB không tự sửa policy/race.
+Xem server/src/main/resources/mysql/schema.sql để kiểm tra mô hình thực tế. Kho tệp nằm riêng tại data/media.
 
 ## 5. Sự kiện, ACK và đồng bộ lại
 
@@ -101,17 +158,17 @@ Mutation commit gồm business row + outbox row. Dispatcher đọc outbox sau co
 
 ## 6. Lifecycle, timeout, shutdown
 
-- Connect/TLS deadline 5 giây mỗi bước, HELLO/auth deadline 15 giây. Response thường 10 giây; tác vụ finalize file có deadline riêng tối đa 60 giây theo kích thước.
+- Connect/TCP deadline 5 giây mỗi bước, HELLO/auth deadline 15 giây. Response thường 10 giây; tác vụ finalize file có deadline riêng tối đa 60 giây theo kích thước.
 - TCP PING 15 giây; phản hồi `kind=RESPONSE,type=PING` cùng requestId/nonce. Sau 45 giây không có frame hợp lệ/heartbeat response thì close. KeepAlive OS hỗ trợ, không thay heartbeat ứng dụng.
 - Ghi timestamp hoạt động theo monotonic clock cho timeout. UTC chỉ dùng dữ liệu/event; tránh đổi giờ máy làm phiên sống mãi.
 - Shutdown idempotent, kể cả lỗi bind hoặc NEW chưa start: ngừng accept/UDP → báo stopping nếu còn thời gian → revoke session và đóng toàn bộ socket → dừng transfer, persist offset/cleanup → await executors deadline → checkpoint/close DB. Đóng socket mới giải phóng blocking read.
 - Không update DB sau close; mỗi resource owned và close đúng một lần. Start fail phải close DB/pool đã mở.
 
-## 7. TLS, session và bảo mật thực dụng
+## 7. TCP, session và bảo mật thực dụng
 
-- SSLSocket/SSLServerSocket, TLS 1.2+ (ưu tiên 1.3). Demo LAN dùng certificate tự ký và truststore/pinned fingerprint được cung cấp ngoài discovery; không trust-all, không tự chấp nhận cert bất kỳ.
+- ServerSocket/Socket trên TCP. Demo LAN kết nối theo host/cổng được cấu hình; đăng nhập vẫn bắt buộc qua session server.
 - Password hash PBKDF2WithHmacSHA256, salt SecureRandom ít nhất 16 byte, output 32 byte, mặc định 600.000 iteration; lưu algorithm/iterations/salt/hash, benchmark login để điều chỉnh có căn cứ. Constant-time compare; rehash khi nâng tham số.
-- Client request userId chỉ target; actor từ session. Mỗi request check ACTIVE/auth_version. UDP key per-session cấp qua TLS, revoke theo logout/lock.
+- Client request userId chỉ target; actor từ session. Mỗi request check ACTIVE/auth_version. UDP key per-session cấp qua TCP, revoke theo logout/lock.
 - Typed DTO, Jackson không bật polymorphic default typing; giới hạn payload, collection, string, decode depth. Prepared statements; sort field whitelist; LIKE xử lý wildcard có chủ đích.
 - Rate-limit: login 5 lần/phút/IP+username, friend request 20/giờ/user, post 10/phút, message 60/phút, comment 30/phút, report 10/giờ. Các ngưỡng có config và test; trả RATE_LIMITED + retryAfterMs.
 - Không log password/hash/session key/UDP secret, raw message riêng hoặc full auth JSON. Log requestId, actorId, type, duration, outcome, byte count; dữ liệu nhạy cảm mask.
@@ -121,7 +178,7 @@ Mutation commit gồm business row + outbox row. Dispatcher đọc outbox sau co
 
 | Kênh | Mặc định | Nội dung |
 |---|---|---|
-| TCP/TLS | 5000 | HELLO/auth, mọi dữ liệu bền vững, history, file chunks |
+| TCP | 5000 | HELLO/auth, mọi dữ liệu bền vững, history, file chunks |
 | UDP discovery | 5001 | DISCOVER/OFFER nhỏ, chưa auth, LAN |
 | UDP realtime | 5002 | REGISTER/typing signed, theo session TCP |
 
@@ -136,16 +193,17 @@ server.max.connections=50
 server.handshake.timeout.ms=15000
 server.heartbeat.interval.ms=15000
 server.heartbeat.timeout.ms=45000
-database.path=data/social-network.db
+database.engine=mysql
+database.mysql.client=data/mysql-local/client.local
 storage.root=data/media
 media.image.max.bytes=5242880
 media.chat.max.bytes=26214400
 media.user.quota.bytes=209715200
-tls.enabled=true
-tls.key.store=config/server.p12
+
+
 ```
 
-Secret keystore/password lấy env/file local không Git. Fail-fast port 1–65535, limit dương, timeout/quota hợp lý. Đường dẫn relative resolve từ app root/config base được định nghĩa thống nhất, không tùy terminal cwd. Dashboard hiển thị path đã resolve và TCP/UDP status.
+Secret server credentials/password lấy env/file local không Git. Fail-fast port 1–65535, limit dương, timeout/quota hợp lý. Đường dẫn relative resolve từ app root/config base được định nghĩa thống nhất, không tùy terminal cwd. Dashboard hiển thị path đã resolve và TCP/UDP status.
 
 ## 9. Storage consistency, log và backup
 

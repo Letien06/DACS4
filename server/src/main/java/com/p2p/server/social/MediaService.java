@@ -76,7 +76,7 @@ public final class MediaService implements AutoCloseable {
         try { UUID.fromString(key); } catch (IllegalArgumentException e) { throw error("INVALID_REQUEST", "Idempotency key không hợp lệ"); }
         byte[] payloadBytes = Json.MAPPER.writeValueAsBytes(new TreeMap<>(p));
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payloadBytes));
-        Map<String, Object> old = db.read(c -> row(c, "SELECT * FROM idempotency_records WHERE actor_id=? AND operation=? AND key=? AND expires_at>?", actor, type, key, System.currentTimeMillis()));
+        Map<String, Object> old = db.read(c -> row(c, "SELECT * FROM idempotency_records WHERE actor_id=? AND operation=? AND `key`=? AND expires_at>?", actor, type, key, System.currentTimeMillis()));
         if (!old.isEmpty()) {
             if (!hash.equals(old.get("payload_hash"))) throw error("IDEMPOTENCY_CONFLICT", "Idempotency key đã dùng với dữ liệu khác");
             Map<String,Object> result=Json.MAPPER.readValue(String.valueOf(old.get("result_json")),new TypeReference<Map<String,Object>>(){});
@@ -84,7 +84,7 @@ public final class MediaService implements AutoCloseable {
             return result;
         }
         Map<String,Object> result=switch(type){case "MEDIA_UPLOAD_INIT"->init(actor,p,key);case "MEDIA_UPLOAD_RESUME"->resume(actor,p,key);case "MEDIA_DOWNLOAD_INIT"->downloadInit(actor,p,key);default->execute(actor,type,p);};
-        db.write(c -> { requireActive(c,actor); update(c, "INSERT OR REPLACE INTO idempotency_records(actor_id,operation,key,payload_hash,result_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", actor, type, key, hash, Json.MAPPER.writeValueAsString(result), System.currentTimeMillis(), System.currentTimeMillis()+7L*24*60*60*1000); return null; });
+        db.write(c -> { requireActive(c,actor); update(c, "REPLACE INTO idempotency_records(actor_id,operation,`key`,payload_hash,result_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", actor, type, key, hash, Json.MAPPER.writeValueAsString(result), System.currentTimeMillis(), System.currentTimeMillis()+7L*24*60*60*1000); return null; });
         return result;
     }
 
@@ -376,7 +376,11 @@ public final class MediaService implements AutoCloseable {
     private Map<String,Object> thumbnail(long actor,String id) throws Exception {
         if(!policy.canAccessMedia(actor,id))throw error("NOT_FOUND","Không tìm thấy ảnh");
         if(moderation!=null&&!"CLEAR".equals(moderation.review(id).get("status")))throw error("IMAGE_WARNING","Ảnh không được hiển thị tự động; hãy xem cảnh báo trước.");
-        Map<String,Object> m=media(id);if("CHAT_FILE".equals(m.get("purpose")))throw error("INVALID_REQUEST","Tệp không phải ảnh");
+        Map<String,Object> m=media(id);
+        if ("CHAT_FILE".equals(m.get("purpose")) &&
+            (moderation == null || !Set.of("image/png", "image/jpeg").contains(m.get("mime_type")))) {
+            throw error("INVALID_REQUEST", "Tệp không phải ảnh đã được kiểm tra");
+        }
         Path path=thumbnailPath(id);if(!Files.isRegularFile(path))createThumbnail(m);
         if(!policy.canAccessMedia(actor,id))throw error("NOT_FOUND","Quyền xem ảnh đã thay đổi");
         byte[] bytes=Files.readAllBytes(path);if(bytes.length>300000)throw error("FILE_TOO_LARGE","Thumbnail vượt giới hạn");

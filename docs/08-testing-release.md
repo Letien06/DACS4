@@ -4,17 +4,17 @@ Runtime v2 và các bộ test tự động đã có source. Ma trận dưới đ
 
 ## Kết quả thực tế ngày 08/10/2026
 
-Full Maven package ngày 08/10/2026: common6/server76/client13 (95 test), không fail/error/skipped. Load20/50 dưới -Xmx512m PASS; số đo và môi trường tại implementation-status/performance.json. Packaged Windows TLS/UDP/live Swing và backup/restore CLI/restored-data smoke PASS trong `.tmp/package-smoke-1791331232567`.
+Full Maven package ngày 08/10/2026: common6/server76/client13 (95 test), không fail/error/skipped. Load20/50 dưới -Xmx512m PASS; số đo và môi trường tại implementation-status/performance.json. Packaged Windows TCP/UDP/live Swing và backup/restore CLI/restored-data smoke PASS trong `.tmp/package-smoke-1791331232567`.
 
 Những kết quả trên chưa đánh dấu các checkbox UI/đa máy/Linux/firewall/crash/30cycles bên dưới. Chỉ claim phần thực sự có report/capture.
 
 ## 1. Các lớp kiểm thử
 
 1. Unit có giá trị: validator, policy/privacy matrix, state transitions, cursor, HMAC/replay, chunk offset/quota. Không ưu tiên test getter/setter hay UI màu sắc.
-2. Repository/transaction integration: SQLite temp DB, migration, UNIQUE/FK, race, rollback, seq/idempotency/outbox. Dùng constraint thật, không mock mất tính chất atomic.
-3. Protocol integration: server trên port ngẫu nhiên + 2–3 test client sockets/TLS, UDP socket thật, request/event interleaving, slow reader, abrupt close. Không ngủ cố định dài; await có deadline và assert.
+2. Kiểm thử kho dữ liệu và giao dịch trên các schema MySQL tạm bằng scripts/test-mysql.ps1. Các bài tương thích với SQLite và BackupTool được giữ riêng.
+3. Protocol integration: server trên port ngẫu nhiên + 2–3 test client sockets/TCP, UDP socket thật, request/event interleaving, slow reader, abrupt close. Không ngủ cố định dài; await có deadline và assert.
 4. End-to-end Desktop: Swing hai/ba client thật, Windows/Linux, mọi trạng thái UI/transfer/disconnect/permission. Test localhost chưa thay được thử LAN/VM.
-5. Release/ops: chạy từ thư mục mới, TLS trust, firewall, backup/restore, restart/crash, storage recovery và tải bounded.
+5. Release/ops: chạy từ thư mục mới, TCP connection, firewall, backup/restore, restart/crash, storage recovery và tải bounded.
 
 Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ bắt buộc trước release. Không bỏ integration vì cần socket; bind loopback/ephemeral ports và close tài nguyên.
 
@@ -26,7 +26,7 @@ Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ 
 | QA-NET01 | Unicode/emoji, frame split/coalesced, nhiều frame liên tiếp | Decode đúng boundary, giữ requestId |
 | QA-NET02 | Length âm/0/oversize, EOF nửa header/payload, JSON hỏng/deep/field sai | Reject bounded, close malformed, không crash server/allocate lớn |
 | QA-NET03 | Response/event xen kẽ, type lạ, timeout, version sai | Pending đúng correlation; lỗi chuẩn; capabilities đúng |
-| QA-SEC01 | TLS valid/self-signed truststore, cert không tin, discovery giả | Chỉ gửi password sau trust; không trust-all/OFFER |
+| QA-SEC01 | TCP valid/TCP connection, connection failure, discovery giả | Chỉ gửi password sau khi TCP connection thành công; OFFER chỉ là gợi ý |
 | QA-LIFE01 | 50 socket chưa auth, socket 51, idle deadline, heartbeat mất | Cap mọi connection; cleanup permit/thread/online đúng |
 | QA-LIFE02 | Một recipient không đọc + broadcast/file/chat | Queue bounded, user khác vẫn hoạt động, slow connection bị close có kiểm soát |
 | QA-LIFE03 | Stop/new/failed bind/repeated close, client abrupt close | Socket/workers/temp/DB đóng đúng; process exit bounded |
@@ -76,15 +76,15 @@ Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ 
 | QA-PERF02 | Bulk 2×25MiB + chat, slow reader, leak repeated cycles | Không linear memory/file, control vẫn được phục vụ |
 | QA-OPS01 | Stop backup/restore DB+media inventory/hash | Restore riêng giữ tất cả quan hệ/data/ảnh/tệp |
 | QA-OPS02 | Recovery/retention/log rotate/config range/cwd thay | Không nhầm DB, không secret log, không xóa reference còn dùng |
-| QA-REL01 | JAR/source/config/truststore trên máy sạch | Có prerequisites và launch đúng, error hỗ trợ được |
+| QA-REL01 | JAR/source/config/host/cổng trên máy sạch | Có prerequisites và launch đúng, error hỗ trợ được |
 | QA-REL02 | Windows + Linux + no-ui + LAN/VM/firewall | Ít nhất hai môi trường thật dùng cùng server |
-| QA-DEMO | Luồng A/B/C/admin và capture mạng | Minh chứng end-to-end TCP/TLS+UDP+persistence+ACL |
+| QA-DEMO | Luồng A/B/C/admin và capture mạng | Minh chứng end-to-end TCP+UDP+persistence+ACL |
 
 P1-specific test (group/admin/receipt/resume/typing/ops tải) thực hiện ở M5/M6; các test nền quyền, data, auth, file cơ bản là gate P0. Tất cả ma trận áp dụng khi tuyên bố bản hoàn chỉnh.
 
 ## 3. Checklist UI thủ công
 
-- [ ] QA-UI01: connect/timeout/cert/đăng ký/login/password change; button không pending mãi.
+- [ ] QA-UI01: connect/timeout/kết nối/đăng ký/login/password change; button không pending mãi.
 - [ ] QA-UI02: friend requests đúng hướng/block/unblock/profile stale/search empty.
 - [ ] QA-UI03: composer ảnh/privacy/feed pages/like/comment/edit conflict/unavailable khi quyền đổi.
 - [ ] QA-UI04: chat history scroll/pending unknown/retry stable/file progress+cancel/checksum/receiver offline.
@@ -97,7 +97,7 @@ P1-specific test (group/admin/receipt/resume/typing/ops tải) thực hiện ở
 
 ## 4. Mục tiêu tải có thể đo
 
-Ghi CPU/RAM/JDK/OS/network/DB size; đo trên cấu hình demo thật. `LoadRuntimeTest` tạo 20 tài khoản, 10.000 post, 50.000 message, chạy burst feed/history/chat/receipt, 2×25 MiB upload/download streaming cùng MESSAGE_SEND/PING control, cap 50 TLS socket, slow reader và shutdown. Nó ghi số đo tại `server/target/qa/performance.json`. Đây là localhost acceptance workload; chưa thay thế workload LAN kéo dài, workload chat đều đặn kéo dài hoặc 30 chu kỳ cleanup. Các mục tiêu dưới đây vẫn giữ nguyên:
+Ghi CPU/RAM/JDK/OS/network/DB size; đo trên cấu hình demo thật. `LoadRuntimeTest` tạo 20 tài khoản, 10.000 post, 50.000 message, chạy burst feed/history/chat/receipt, 2×25 MiB upload/download streaming cùng MESSAGE_SEND/PING control, cap 50 TCP socket, slow reader và shutdown. Nó ghi số đo tại `server/target/qa/performance.json`. Đây là localhost acceptance workload; chưa thay thế workload LAN kéo dài, workload chat đều đặn kéo dài hoặc 30 chu kỳ cleanup. Các mục tiêu dưới đây vẫn giữ nguyên:
 
 | Workload | Target |
 |---|---|
@@ -124,19 +124,19 @@ release/social-v2-<timestamp>/
   server/target/server-1.0.0-SNAPSHOT-shaded.jar
   client/target/client-1.0.0-SNAPSHOT-shaded.jar
   server/config/social.properties
-  config/tls/truststore.p12  tùy chọn -IncludeClientTruststore, chỉ cert public
+  server/config/social.properties
   scripts/                   launch Windows/Linux
   source/                    Maven source/tests, không cache/data
   checksums.sha256
 ```
 
-Server private key/keystore password/DB user thật không chia trong release client hoặc Git. Server admin/bootstrap có hướng dẫn riêng, không hardcode credential. Truststore public/cert phân phối từ server operator qua kênh tin cậy; password truststore không biến certificate công khai thành bí mật.
+Server credentials/DB user thật không chia trong release client hoặc Git. Server admin/bootstrap có hướng dẫn riêng, không hardcode credential.
 
 Lựa chọn packaging bắt buộc: shaded JAR + JDK17 cài trước, rõ cách chạy/no-ui. `jpackage` runtime bundle là P2, không tự tạo installer Windows rồi gọi đó là Linux compatible. Test release từ thư mục sạch, port/config/data path không phụ thuộc checkout.
 
 ### Mạng và VM
 
-- TCP5000/TLS, UDP5001 discovery, UDP5002 realtime trên private LAN; ghi port override nếu đổi.
+- TCP5000, UDP5001 discovery, UDP5002 realtime trên private LAN; ghi port override nếu đổi.
 - Server bind đúng interface; client máy khác không dùng127.0.0.1. Firewall rule theo port thực tế/private profile và operator tự áp.
 - VM Host-only/Bridged cho demo; broadcast có thể không qua NAT, luôn có host/IP tay và unicast discovery.
 - Lệnh kiểm TCP như Test-NetConnection/nc không chứng minh UDP hoạt động. UDP chứng minh bằng datagram capture/log/app event.
@@ -144,20 +144,14 @@ Lựa chọn packaging bắt buộc: shaded JAR + JDK17 cài trước, rõ cách
 
 ## 6. Backup/restore và crash
 
-Offline backup/restore đã có `BackupTool` và wrapper PowerShell. Layout hỗ trợ: `dataRoot/social-network.db` và `dataRoot/media`. Runtime, seed và backup dùng cùng lock `dataRoot/.server.lock`; tool từ chối khi server còn giữ lock. Destination phải là thư mục mới, không ghi đè. Manifest gồm schema version/checksum, SHA-256 và kích thước database cùng inventory READY/ATTACHED; cả metadata inventory lẫn file thật được so với database. Thumbnail có thể tái tạo, không cần snapshot. Restore expire upload/transfer chưa hoàn tất và bỏ media idempotency cũ, không khôi phục `.part` hoặc UDP session.
+Dừng server Java trước khi sao lưu. Bản sao MySQL gồm safechat.sql, media và checksums.sha256. Script dùng khóa data/.server.lock và chỉ ghi ra thư mục mới.
 
 ```powershell
 .\scripts\backup-data.ps1 -Destination D:\backups\social-snapshot
 .\scripts\restore-data.ps1 -Backup D:\backups\social-snapshot -NewDataRoot D:\demo\restored-data
 ```
 
-Linux hoặc chạy trực tiếp: `java -cp server/target/server-1.0.0-SNAPSHOT-shaded.jar com.p2p.server.ops.BackupTool --backup data NEW_BACKUP_DIR`; thay `--backup` bằng `--restore` với backup root và data root mới. Quy trình nghiệm thu:
-
-1. Ngừng accept, hoàn tất/abort transaction và stop server theo lifecycle; xác nhận workers/socket đóng.
-2. Checkpoint WAL sạch rồi đóng DB; copy snapshot DB + media READY/ATTACHED + inventory hash/version vào backup riêng có timestamp.
-3. Không copy mỗi `.db` của SQLite đang chạy và bỏ qua WAL. `.part` nếu giữ để resume phải có transfer metadata cùng snapshot; an toàn hơn expire pending khi restore, ghi rõ.
-4. Restore vào data root mới, cấu hình test port riêng; integrity_check/foreign_key_check/media hash, login giả lập đọc post/history/file.
-5. Chỉ chuyển server về snapshot sau restore drill thành công; không ghi đè bản gốc khi đang thử.
+Khôi phục tạo schema safechat_restore_* riêng và sao chép media vào thư mục mới. Đối chiếu số dòng, CHECKSUM TABLE và mã SHA-256 của media trước khi chọn bản phục hồi. Hướng dẫn đầy đủ trong README.md. BackupTool Java áp dụng cho bản SQLite cũ.
 
 Crash drills tại: trước commit, sau commit trước push, sau ACK storage checkpoint, VERIFYING trước/sau move, trước READY DB commit, sau READY trước attach. Assert không private media sai ACL, không message duplicate, không quota leak hoặc file reference missing không báo lỗi.
 
@@ -165,7 +159,7 @@ Crash drills tại: trước commit, sau commit trước push, sau ACK storage c
 
 Chuẩn bị A/B/C + ADMIN, một client Linux/VM và một Windows, seed PUBLIC/FRIENDS/ONLY_ME/file nhỏ; có backup release ổn định.
 
-1. Chạy server/dashboard/no-ui và clients; dùng UDP tìm server, chỉ TCP/TLS established sau trust. Capture discovery nonce/OFFER.
+1. Chạy server/dashboard/no-ui và clients; dùng UDP tìm server, chỉ TCP established sau server discovery. Capture discovery nonce/OFFER.
 2. Login A/B/C. A gửi friend request, B ACCEPT. C không friend.
 3. A post FRIENDS + ảnh; B thấy và like/comment; A notification, C không đọc bằng direct ID/media.
 4. A đổi ONLY_ME khi B đang mở, B refresh/comment/download nhận unavailable. A post PUBLIC khác để C xem bình thường.
@@ -176,12 +170,12 @@ Chuẩn bị A/B/C + ADMIN, một client Linux/VM và một Windows, seed PUBLIC
 9. C report post được xem; ADMIN claim/hide hoặc suspend user demo; audit record/outcome tồn tại, không đọc private chat.
 10. Chặn UDP hoặc tắt discovery; nhập IP vẫn login/chat TCP. Kết bằng bảng test và giới hạn đã đo.
 
-Để chứng minh TCP length-prefix với TLS: test codec pre-encryption + log metadata frame size/type/requestId không chứa auth/private text; Wireshark thấy TCP/TLS records, UDP thấy discovery/typing envelope. Không tắt TLS khi gửi password thật chỉ để xem plaintext capture.
+Để chứng minh TCP length-prefix với TCP: test codec pre-encryption + log metadata frame size/type/requestId không chứa auth/private text; Wireshark thấy TCP frames, UDP thấy discovery/typing envelope. Không tắt TCP khi gửi password thật chỉ để xem plaintext capture.
 
 ## 8. Báo cáo và bằng chứng nộp
 
 - Bài toán/phạm vi/use cases/actors, BR privacy/friend/block và state diagrams.
-- Architecture/modules/thread/queues, TCP framing/TLS, UDP HMAC/TTL/fallback, ERD/schema/migration.
+- Architecture/modules/thread/queues, TCP framing/TCP, UDP HMAC/TTL/fallback, ERD/schema/migration.
 - Sequence auth/post/send/offline/file, transaction/dedup và xử lý crash.
 - Requirement BR-* → backlog B* → test QA-* → actual result/evidence.
 - Môi trường LAN/VM/OS/JDK, số đo tải, ảnh UI thật/capture log redacted, file release checksum.
@@ -205,8 +199,5 @@ Bug liên quan nếu FAIL:
 - [ ] Toàn P0/P1 backlog và test bắt buộc pass với evidence; flaky/race được xử lý.
 - [ ] Windows/Linux đa máy và UDP fallback đã thử, không chỉ localhost.
 - [ ] Restart/crash/backup restore thực tế pass, không mất durable data hoặc tạo duplicate.
-- [ ] Release từ thư mục mới chạy, config/truststore/admin setup rõ; không secret trong repo/log.
+- [ ] Release từ thư mục mới chạy, config/server config/admin setup rõ; không secret trong repo/log.
 - [ ] Tài liệu khớp source, tính năng chưa làm ghi ngoài phạm vi, báo cáo không dùng kế hoạch làm bằng chứng.
-
-
-

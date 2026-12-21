@@ -15,7 +15,7 @@ Khảo sát source
   -> chốt requirement/acceptance criteria
   -> audit bố cục tham khảo + token UI (U0)
   -> sửa đề cương
-  -> ổn định TCP/TLS + SQLite + chat
+  -> ổn định TCP + SQLite + chat
   -> hoàn thiện media transfer
   -> tích hợp AI ở server
   -> dựng app shell và chat 3 vùng (U1–U2)
@@ -33,22 +33,22 @@ Mỗi lát cắt đi theo thứ tự: common contract → server policy/service 
 ### Server
 
 1. Kiểm tra Java 17, Maven và thư mục làm việc.
-2. Tạo TLS local; giữ `server.p12` và mật khẩu trên máy server.
+2. Chọn host/cổng TCP và dùng database/storage riêng cho demo.
 3. Dùng database/storage riêng cho demo; cấu hình TCP, UDP discovery, UDP typing, quota, giới hạn ảnh và media root.
 4. Nếu dùng API thật, đặt `OPENAI_API_KEY` trong môi trường tiến trình server; không ghi vào source, properties, log hay chat.
-5. Khởi động và kiểm tra migration, bind TCP/UDP, TLS và moderation provider.
+5. Khởi động và kiểm tra migration, bind TCP/UDP và moderation provider.
 
 ### Client
 
-1. Nhận `truststore.p12` qua kênh tin cậy; không nhận private key.
+1. Nhận địa chỉ và cổng TCP của server.
 2. Nhập IP/hostname hoặc chạy discovery.
-3. Kết nối TLS đến TCP server; TLS fail thì báo lỗi, không tự trust certificate mới.
+3. Kết nối TCP đến server; lỗi kết nối thì báo lỗi và cho phép nhập lại host/cổng.
 4. Gửi `HELLO`/version rồi mới cho phép login.
 
 ## 3. Đăng ký, đăng nhập và phiên
 
 ```text
-TLS connect -> HELLO/version -> AUTH_REGISTER hoặc AUTH_LOGIN
+TCP connect -> HELLO/version -> AUTH_REGISTER hoặc AUTH_LOGIN
 -> server validate/rate-limit/hash/verify
 -> authenticated session + UDP key tạm thời
 -> profile/quyền/cursor -> STATE_SYNC history/thông báo
@@ -67,7 +67,7 @@ MainFrame giữ một state kết nối authoritative và một hội thoại đ
 
 ### 3.2. Luồng bố cục chat ba vùng
 
-1. Thanh điều hướng hiển thị mục hiện tại, unread badge và trạng thái TLS/UDP.
+1. Thanh điều hướng hiển thị mục hiện tại, unread badge và trạng thái TCP/UDP.
 2. Conversation list tải preview đã kiểm quyền, sắp xếp theo tin mới nhất và giữ mục đang chọn sau reconnect.
 3. Chat panel tải trang cuối, giữ scroll anchor khi tải tin cũ, render bubble theo sequence và deduplicate theo `messageId`.
 4. Composer gửi text qua TCP; typing đi UDP; đính kèm ảnh hiển thị tiến trình và không phát bytes trước decision AI.
@@ -88,7 +88,7 @@ Nội dung, màu và icon chỉ biểu đạt decision đã nhận; client khôn
 ## 4. Kết nối Client–Server và TCP chat
 
 ```text
-Client A -- TLS/TCP --> Server <-- TLS/TCP -- Client B
+Client A -- TCP --> Server <-- TCP -- Client B
 ```
 
 Client không kết nối trực tiếp đến client khác. Server đọc frame, giải mã envelope, kiểm version/session, gọi service, commit DB/outbox rồi enqueue response/event. Mỗi connection có một writer; queue giới hạn frame/byte.
@@ -109,7 +109,7 @@ Tin nhắn văn bản không phụ thuộc API AI.
 ```text
 Client broadcast DISCOVER(nonce, version)
 -> Server OFFER(serverId, serverName, tcpPort, nonce)
--> Client kiểm nonce/version/port -> TLS xác minh -> login
+-> Client kiểm nonce/version/port -> TCP kết nối -> login
 ```
 
 Offer chỉ gợi ý địa chỉ. Bỏ offer sai; nếu không có offer thì nhập IP thủ công.
@@ -139,7 +139,7 @@ Chọn file -> MEDIA_UPLOAD_INIT -> server kiểm kích thước/quota
 ### Upload và validate
 
 1. Client chọn PNG/JPEG, hiển thị giới hạn 5 MiB/20 megapixel.
-2. Gửi chunk qua TCP/TLS với transferId.
+2. Gửi chunk qua TCP với transferId.
 3. Server giới hạn bytes, tính SHA-256, kiểm magic bytes và decode ảnh thật.
 4. Sai format, quá lớn, checksum sai, quota đầy hoặc thiếu quyền thì hủy.
 5. Hợp lệ thì tạo decision `CHECKING`; chưa tạo message ảnh phát cho receiver.
@@ -190,13 +190,13 @@ Cancel không phát bytes. Rời phòng/bị block thì server từ chối dù U
 
 **UNAVAILABLE:** hiển thị “chưa kiểm tra được”, không hiển thị “ảnh an toàn”; cho thử lại; chat văn bản và file không cần moderation vẫn chạy.
 
-Khi EOF/timeout: client offline, giữ pending ID, TLS reconnect, HELLO, LOGIN, STATE_SYNC; server trả trạng thái idempotency; upload resume nếu token còn hạn; fetch sau cursor và deduplicate theo eventId/messageId. Policy hiện tại áp dụng khi membership/quyền đã đổi.
+Khi EOF/timeout: client offline, giữ pending ID, TCP reconnect, HELLO, LOGIN, STATE_SYNC; server trả trạng thái idempotency; upload resume nếu token còn hạn; fetch sau cursor và deduplicate theo eventId/messageId. Policy hiện tại áp dụng khi membership/quyền đã đổi.
 
 ## 10. Workflow kiểm thử
 
 Trước mỗi thay đổi: đọc contract/test liên quan, chạy test module bị ảnh hưởng và kiểm diff không có secret/data thật.
 
-Bộ tối thiểu: compile/test Java 17; unit codec/format/size/checksum/policy/idempotency/quyền; fixture clear/warning/blocked/timeout/HTTP error/malformed/missing key; runtime hai client TCP/TLS; runtime AI warning/blocked/unavailable/retry; runtime UDP discovery/HMAC/TTL/mất gói; regression path traversal, đổi extension/MIME, revoked session và unauthorized download.
+Bộ tối thiểu: compile/test Java 17; unit codec/format/size/checksum/policy/idempotency/quyền; fixture clear/warning/blocked/timeout/HTTP error/malformed/missing key; runtime hai client TCP; runtime AI warning/blocked/unavailable/retry; runtime UDP discovery/HMAC/TTL/mất gói; regression path traversal, đổi extension/MIME, revoked session và unauthorized download.
 
 Fixture chỉ kiểm tra logic tích hợp, không chứng minh accuracy AI thật.
 
@@ -210,19 +210,19 @@ Fixture chỉ kiểm tra logic tích hợp, không chứng minh accuracy AI th�
 
 ## 11. Workflow demo, release và báo cáo
 
-1. Dùng DB mới và TLS local. Script smoke inject fixture riêng; demo production giữ kiểm tra ảnh bắt buộc, thiếu khóa thì UNAVAILABLE.
+1. Dùng DB mới và TCP. Script smoke inject fixture riêng; demo production giữ kiểm tra ảnh bắt buộc, thiếu khóa thì UNAVAILABLE.
 2. Mở Alice/Bob, login, chứng minh A → Server → B, gửi text và history sau reconnect.
 3. Chạy discovery/typing rồi tắt UDP để chứng minh TCP vẫn hoạt động.
 4. Chạy CLEAR, WARNING, BLOCKED, UNAVAILABLE; lưu mediaId, log và screenshot.
 5. Nếu API thật, thông báo ảnh gửi tới provider, giữ key ngoài màn hình và không commit ảnh nhạy cảm.
 6. Build source sạch bằng Java 17/Maven, chạy test, lưu JUnit/log, package JAR/script/config mẫu/checksum.
-7. Loại private key, password.local, database, media upload, API key và Maven cache khỏi release.
+7. Loại private key, local secret file, database, media upload, API key và Maven cache khỏi release.
 
 Evidence ghi ngày giờ, source version, command, môi trường, test case, kết quả và giới hạn; tách local/LAN, fixture/mock, API thật và chưa kiểm chứng. Báo cáo đi theo bài toán → yêu cầu → source kế thừa → TCP/UDP → AI policy → dữ liệu/bảo mật → triển khai → test → demo → hạn chế. Không ghi Accuracy/Precision/Recall/F1 khi chưa có bộ ảnh có nhãn và phép đo lặp lại.
 
 ## 12. Checklist cuối
 
-- [ ] Server và ít nhất hai client chạy TCP/TLS.
+- [ ] Server và ít nhất hai client chạy TCP.
 - [ ] Chat riêng/nhóm, history, receipt, reconnect.
 - [ ] File/ảnh qua server, limit/checksum/resume/quyền.
 - [ ] UDP chỉ discovery/typing; mất UDP không mất chat.
@@ -230,3 +230,6 @@ Evidence ghi ngày giờ, source version, command, môi trường, test case, k�
 - [ ] CLEAR/WARNING/BLOCKED/UNAVAILABLE có hành vi và test riêng.
 - [ ] Secret/private key/database/media cá nhân không nằm trong source/release.
 - [ ] Evidence và báo cáo phân biệt kế thừa, SafeChat mới, fixture và API thật.
+
+
+

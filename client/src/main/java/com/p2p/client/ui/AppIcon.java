@@ -16,6 +16,7 @@ import java.awt.geom.RoundRectangle2D;
 /** Lightweight vector icons for modern desktop messaging interface without image assets. */
 public final class AppIcon implements Icon {
     public enum Type {
+        CALL, CALL_END, MIC, MIC_OFF, VIDEO, VIDEO_OFF, SCREEN, PEOPLE, NOTIFICATION, LOCK, DOT,
         SEND, ATTACHMENT, DOWNLOAD, OPEN_FILE, REFRESH, FILE, CHAT, FOLDER, SETTINGS, LOGOUT,
         EMOJI, INFO, GROUP, USER, SEARCH, PLUS, CHECK, DOUBLE_CHECK, WARNING, BLOCKED,
         CLOCK, SERVER, LOGS, SHIELD, BELL, CLOSE, CHEVRON_RIGHT, TRASH, LEAVE, EYE
@@ -41,10 +42,21 @@ public final class AppIcon implements Icon {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         g.setColor(color);
-        g.setStroke(new BasicStroke(Math.max(1.7f, size / 11f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setStroke(new BasicStroke(Math.max(1.7f, Math.min(2.4f, size / 11f)), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         double scale = size / 24d;
         g.scale(scale, scale);
         switch (type) {
+            case PEOPLE -> paintPeople(g);
+            case NOTIFICATION -> paintNotification(g);
+            case LOCK -> paintLock(g);
+            case DOT -> paintDot(g);
+            case MIC -> paintMic(g);
+            case CALL -> paintCall(g);
+            case CALL_END -> paintCallEnd(g);
+            case MIC_OFF -> paintMicOff(g);
+            case VIDEO -> paintVideo(g);
+            case VIDEO_OFF -> paintVideoOff(g);
+            case SCREEN -> paintScreen(g);
             case SEND -> paintSend(g);
             case ATTACHMENT -> paintAttachment(g);
             case DOWNLOAD -> paintDownload(g);
@@ -310,4 +322,111 @@ public final class AppIcon implements Icon {
     private static void line(Graphics2D g, double x1, double y1, double x2, double y2) {
         g.draw(new Line2D.Double(x1, y1, x2, y2));
     }
+    private static void paintPeople(Graphics2D g) {
+        // Main user
+        g.draw(new Ellipse2D.Double(6, 4, 6, 6));
+        Path2D body1 = new Path2D.Double();
+        body1.moveTo(3, 19);
+        body1.curveTo(3, 14, 6, 13, 9, 13);
+        body1.curveTo(12, 13, 15, 14, 15, 19);
+        g.draw(body1);
+
+        // Secondary user
+        g.draw(new Ellipse2D.Double(14, 6, 5, 5));
+        Path2D body2 = new Path2D.Double();
+        body2.moveTo(17, 13.5);
+        body2.curveTo(19, 14, 21, 15, 21, 19);
+        g.draw(body2);
+    }
+
+    private static void paintNotification(Graphics2D g) {
+        Path2D bell = new Path2D.Double();
+        bell.moveTo(12, 3);
+        bell.curveTo(8, 3, 6, 7, 6, 12);
+        bell.lineTo(4, 17);
+        bell.lineTo(20, 17);
+        bell.lineTo(18, 12);
+        bell.curveTo(18, 7, 16, 3, 12, 3);
+        bell.closePath();
+        g.draw(bell);
+        g.draw(new Arc2D.Double(10, 18, 4, 3, 180, 180, Arc2D.OPEN));
+    }
+
+    private static void paintLock(Graphics2D g) {
+        g.draw(new RoundRectangle2D.Double(5, 10, 14, 11, 3, 3));
+        g.draw(new Arc2D.Double(7.5, 4, 9, 8, 0, 180, Arc2D.OPEN));
+        line(g, 7.5, 8, 7.5, 10);
+        line(g, 16.5, 8, 16.5, 10);
+    }
+
+    private static void paintDot(Graphics2D g) {
+        g.fill(new Ellipse2D.Double(6, 6, 12, 12));
+    }
+
+    private static void paintMic(Graphics2D g) {
+        g.draw(new RoundRectangle2D.Float(9f, 3.5f, 6f, 10f, 6f, 6f));
+        g.draw(new Arc2D.Float(6f, 7f, 12f, 9f, 180, 180, Arc2D.OPEN));
+        g.draw(new Line2D.Float(12f, 16f, 12f, 20f));
+        g.draw(new Line2D.Float(8.5f, 20f, 15.5f, 20f));
+    }
+
+    private static void paintCall(Graphics2D g) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(5.0, 4.5);
+        p.curveTo(4.0, 5.5, 3.5, 7.5, 4.5, 10.5);
+        p.curveTo(6.0, 15.0, 9.0, 18.0, 13.5, 19.5);
+        p.curveTo(16.5, 20.5, 18.5, 20.0, 19.5, 19.0);
+        p.lineTo(17.2, 15.8);
+        p.curveTo(16.5, 15.0, 15.2, 14.8, 14.2, 15.3);
+        p.lineTo(13.2, 15.8);
+        p.curveTo(11.2, 14.6, 9.4, 12.8, 8.2, 10.8);
+        p.lineTo(8.7, 9.8);
+        p.curveTo(9.2, 8.8, 9.0, 7.5, 8.2, 6.8);
+        p.closePath();
+        g.draw(p);
+    }
+
+    private static void paintCallEnd(Graphics2D g) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(4.5, 14.5);
+        p.curveTo(5.5, 11.5, 8.5, 9.5, 12.0, 9.5);
+        p.curveTo(15.5, 9.5, 18.5, 11.5, 19.5, 14.5);
+        p.lineTo(16.5, 16.5);
+        p.curveTo(15.5, 15.5, 14.5, 14.8, 13.5, 14.5);
+        p.lineTo(13.5, 16.0);
+        p.curveTo(13.5, 16.8, 12.8, 17.5, 12.0, 17.5);
+        p.curveTo(11.2, 17.5, 10.5, 16.8, 10.5, 16.0);
+        p.lineTo(10.5, 14.5);
+        p.curveTo(9.5, 14.8, 8.5, 15.5, 7.5, 16.5);
+        p.closePath();
+        g.draw(p);
+    }
+
+    private static void paintMicOff(Graphics2D g) {
+        paintMic(g);
+        line(g, 4.0, 4.0, 20.0, 20.0);
+    }
+
+    private static void paintVideo(Graphics2D g) {
+        g.draw(new RoundRectangle2D.Float(3f, 6.5f, 12f, 11f, 3f, 3f));
+        Path2D p = new Path2D.Float();
+        p.moveTo(15f, 10.5f);
+        p.lineTo(21f, 7f);
+        p.lineTo(21f, 17f);
+        p.lineTo(15f, 13.5f);
+        p.closePath();
+        g.draw(p);
+    }
+
+    private static void paintVideoOff(Graphics2D g) {
+        paintVideo(g);
+        line(g, 4.0, 4.0, 20.0, 20.0);
+    }
+
+    private static void paintScreen(Graphics2D g) {
+        g.draw(new RoundRectangle2D.Float(3.5f, 4.5f, 17f, 12f, 2.5f, 2.5f));
+        line(g, 9.5, 19.5, 14.5, 19.5);
+        line(g, 12.0, 16.5, 12.0, 19.5);
+    }
+
 }

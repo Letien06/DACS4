@@ -8,38 +8,17 @@ import java.net.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
-import javax.net.ssl.*;
 import java.security.MessageDigest;
 class ProtocolRuntimeTest {
     @TempDir Path dir;
-    SSLContext serverTls,clientTls;
     SocialServer server;
     ExecutorService acceptor;
     Future<?> running;
-    static final char[] PASSWORD="test-keystore-password".toCharArray();
     @BeforeEach void setup()throws Exception {
-        Path key=dir.resolve("server.p12"),cert=dir.resolve("cert.cer"),trust=dir.resolve("trust.p12");
-        keytool("-genkeypair","-alias","test","-keyalg","RSA","-keysize","2048","-validity","1","-dname","CN=localhost","-ext","SAN=dns:localhost,ip:127.0.0.1","-keystore",key.toString(),"-storetype","PKCS12","-storepass:env","SOCIAL_TEST_PASSWORD");
-        keytool("-exportcert","-alias","test","-keystore",key.toString(),"-storepass:env","SOCIAL_TEST_PASSWORD","-file",cert.toString());
-        keytool("-importcert","-noprompt","-alias","test","-file",cert.toString(),"-keystore",trust.toString(),"-storetype","PKCS12","-storepass:env","SOCIAL_TEST_PASSWORD");
-        serverTls=TlsContexts.server(key,PASSWORD);
-        clientTls=TlsContexts.client(trust,PASSWORD);
         start();
     }
-    void keytool(String...args)throws Exception {
-        List<String> command=new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"keytool.exe":"keytool").toString());
-        command.addAll(List.of(args));
-        ProcessBuilder builder=new ProcessBuilder(command);
-        builder.environment().put("SOCIAL_TEST_PASSWORD",new String(PASSWORD));
-        builder.redirectErrorStream(true);
-        Process process=builder.start();
-        String output=new String(process.getInputStream().readAllBytes());
-        assertTrue(process.waitFor(30,TimeUnit.SECONDS));
-        assertEquals(0,process.exitValue(),output);
-    }
     void start()throws Exception {
-        server=new SocialServer(new SocialServer.Config(dir.resolve("social.db"),dir.resolve("media"),"127.0.0.1",0,0,0,10,serverTls,10*1024*1024,30*1024*1024));
+        server=new SocialServer(new SocialServer.Config(dir.resolve("social.db"),dir.resolve("media"),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,false,TestStorage.settings(dir.resolve("social.db"))));
         acceptor=Executors.newSingleThreadExecutor();
         running=acceptor.submit(()-> {
             try {
@@ -65,20 +44,16 @@ class ProtocolRuntimeTest {
         }
     }
     Client client()throws Exception {
-        return new Client(clientTls,server.tcpPort());
+        return new Client(server.tcpPort());
     }
     static class Client implements AutoCloseable {
-        final SSLSocket socket;
+        final Socket socket;
         final DataInputStream in;
         final DataOutputStream out;
         final List<WireMessage> events=new ArrayList<>();
-        Client(SSLContext tls,int port)throws Exception {
-            socket=(SSLSocket)tls.getSocketFactory().createSocket("localhost",port);
+        Client(int port)throws Exception {
+            socket=new Socket("localhost",port);
             socket.setSoTimeout(5000);
-            SSLParameters p=socket.getSSLParameters();
-            p.setEndpointIdentificationAlgorithm("HTTPS");
-            socket.setSSLParameters(p);
-            socket.startHandshake();
             in=new DataInputStream(socket.getInputStream());
             out=new DataOutputStream(socket.getOutputStream());
         }
@@ -91,7 +66,7 @@ class ProtocolRuntimeTest {
             WireCodec.write(out,request);
             for(;;) {
                 WireMessage m=WireCodec.read(in);
-                assertNotNull(m,"Transport closed before response");
+                if(m==null)throw new EOFException("Transport closed before response");
                 if("EVENT".equals(m.getKind()))events.add(m);
                 else {
                     assertEquals(request.getRequestId(),m.getRequestId());
@@ -229,6 +204,78 @@ class ProtocolRuntimeTest {
             assertEquals(((Number)stored.get("messageId")).longValue(),((Number)message.get("id")).longValue());
             b.call("MESSAGE_READ",Map.of("conversationId",conversation,"throughSeq",1));
         }
+    }
+    @Test void callSignalingRequiresExactFriendsAndCurrentCallState()throws Exception {
+        try(Client alice=client();Client bob=client();Client carol=client()) {
+            alice.hello();
+            bob.hello();
+            carol.hello();
+            long aliceId=alice.register("alice"),bobId=bob.register("bob"),carolId=carol.register("carol");
+            String callId=UUID.randomUUID().toString();
+            Map<String,Object> invite=callSignal("INVITE",bobId,1,callId);
+            error("UNAUTHENTICATED",alice.attempt("CALL_SIGNAL",invite,null));
+            alice.login("alice");
+            bob.login("bob");
+            carol.login("carol");
+            Map<String,Object> relation=alice.call("FRIEND_REQUEST",Map.of("targetUserId",bobId));
+            bob.call("FRIEND_ACCEPT",Map.of("relationId",relation.get("relationId"),"expectedVersion",relation.get("version")));
+            long conversation=((Number)alice.call("CONVERSATION_DIRECT_GET_OR_CREATE",Map.of("targetUserId",bobId)).get("conversationId")).longValue();
+            long group=((Number)alice.call("GROUP_CREATE",Map.of("title","Calls group")).get("conversationId")).longValue();
+            Map<String,Object> groupInvite=alice.call("GROUP_INVITE",Map.of("conversationId",group,"targetUserId",bobId));
+            bob.call("GROUP_INVITE_ACCEPT",Map.of("inviteId",groupInvite.get("inviteId")));
+            assertEquals("INACTIVE",alice.call("CALL_SIGNAL",callSignal("INVITE",bobId,group,callId)).get("reason"));
+            assertEquals("INACTIVE",alice.call("CALL_SIGNAL",callSignal("INVITE",carolId,conversation,callId)).get("reason"));
+
+            invite=callSignal("INVITE",bobId,conversation,callId);
+            invite.put("senderHost","example.invalid");
+            error("INVALID_REQUEST",alice.attempt("CALL_SIGNAL",invite,null));
+            invite.remove("senderHost");
+            invite.put("udpPort",65536);
+            error("INVALID_REQUEST",alice.attempt("CALL_SIGNAL",invite,null));
+            invite.put("udpPort",53000);
+            assertEquals(true,alice.call("CALL_SIGNAL",invite).get("delivered"));
+            Map<String,Object> incoming=bob.event("CALL_SIGNAL").getPayload();
+            assertEquals(callId,incoming.get("callId"));
+            assertEquals("INVITE",incoming.get("action"));
+            assertEquals(aliceId,((Number)incoming.get("senderId")).longValue());
+            assertEquals("alice",incoming.get("callerName"));
+            assertEquals(alice.socket.getLocalAddress().getHostAddress(),incoming.get("senderHost"));
+            assertEquals(53000,((Number)incoming.get("udpPort")).intValue());
+
+            assertEquals("INACTIVE",carol.call("CALL_SIGNAL",callSignal("ACCEPT",aliceId,conversation,callId)).get("reason"));
+            assertEquals("INACTIVE",alice.call("CALL_SIGNAL",callSignal("ACCEPT",bobId,conversation,callId)).get("reason"));
+            assertEquals("INACTIVE",bob.call("CALL_SIGNAL",callSignal("ACCEPT",aliceId,conversation,UUID.randomUUID().toString())).get("reason"));
+            assertEquals("BUSY",bob.call("CALL_SIGNAL",callSignal("INVITE",aliceId,conversation,UUID.randomUUID().toString())).get("reason"));
+            assertEquals(true,bob.call("CALL_SIGNAL",callSignal("ACCEPT",aliceId,conversation,callId)).get("delivered"));
+            assertEquals("ACCEPT",alice.event("CALL_SIGNAL").getPayload().get("action"));
+            assertEquals("INACTIVE",bob.call("CALL_SIGNAL",callSignal("REJECT",aliceId,conversation,callId)).get("reason"));
+            bob.call("AUTH_LOGOUT",Map.of());
+            Map<String,Object> ended=alice.event("CALL_SIGNAL").getPayload();
+            assertEquals("HANGUP",ended.get("action"));
+            assertEquals(callId,ended.get("callId"));
+            assertEquals("DISCONNECTED",ended.get("reason"));
+            assertEquals("OFFLINE",alice.call("CALL_SIGNAL",callSignal("INVITE",bobId,conversation,UUID.randomUUID().toString())).get("reason"));
+
+            try(Client replacement=client()) {
+                replacement.hello();
+                replacement.login("bob");
+                assertEquals("INACTIVE",alice.call("CALL_SIGNAL",invite).get("reason"));
+                String videoId=UUID.randomUUID().toString();
+                Map<String,Object> videoInvite=callSignal("INVITE",bobId,conversation,videoId);
+                videoInvite.put("isVideo",true);
+                videoInvite.put("videoPort",53002);
+                assertEquals(true,alice.call("CALL_SIGNAL",videoInvite).get("delivered"));
+                assertEquals(true,replacement.event("CALL_SIGNAL").getPayload().get("isVideo"));
+                replacement.call("BLOCK_SET",Map.of("targetUserId",aliceId,"blocked",true));
+                assertEquals("INACTIVE",alice.event("CALL_SIGNAL").getPayload().get("reason"));
+            }
+        }
+    }
+    private static Map<String,Object> callSignal(String action,long target,long conversation,String id) {
+        Map<String,Object> payload=new HashMap<>(Map.of("action",action,"targetUserId",target,"conversationId",conversation,"callId",id));
+        if(action.equals("INVITE")||action.equals("ACCEPT"))payload.put("udpPort",53001);
+        if(action.equals("INVITE"))payload.put("isVideo",false);
+        return payload;
     }
     @Test void authenticatedUdpUsesCurrentRelationshipsAndRotatedSessionKey()throws Exception {
         try(Client alice=client();

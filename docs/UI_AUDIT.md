@@ -10,9 +10,9 @@
 
 Hệ thống SafeChat hiện được xây dựng trên:
 - **Ngôn ngữ & Nền tảng:** Java 17 (LTS), thư viện giao diện Java Swing kết hợp Look and Feel **FlatLaf 3.6.1**.
-- **Kiến trúc mạng:** Client–Server trung tâm qua giao thức TCP/TLS cho mọi dữ liệu nghiệp vụ quan trọng (đăng nhập, tin nhắn, tệp, ảnh, lịch sử); UDP dùng cho tìm kiếm máy chủ LAN (Discovery) và trạng thái gõ phím thời gian thực (Typing indicator).
-- **Lưu trữ & AI:** SQLite WAL ở Server; OpenAI Moderation API kiểm tra hình ảnh bạo lực độc lập ở phía Server.
-- **Giao diện Client hiện tại:** Lớp `SocialWindow.java` đảm nhiệm toàn bộ màn hình từ đăng nhập đến cửa sổ nhắn tin chính.
+- **Kiến trúc mạng:** Client–Server trung tâm qua giao thức TCP/TCP cho mọi dữ liệu nghiệp vụ quan trọng (đăng nhập, tin nhắn, tệp, ảnh, lịch sử); UDP dùng cho tìm kiếm máy chủ LAN (Discovery) và trạng thái gõ phím thời gian thực (Typing indicator).
+- **Lưu trữ & AI:** MySQL InnoDB ở Server; OpenAI Moderation API kiểm tra hình ảnh bạo lực độc lập ở phía Server.
+- **Giao diện Client hiện tại:** `SocialWindow` quản lý cửa sổ và điều hướng. Các lớp `AuthView`, `ShellView`, `ChatView`, `PeopleView` và các View theo chức năng dựng từng màn hình.
 - **Giao diện Server hiện tại:** Lớp `ServerMonitor.java` chỉ là một cửa sổ Swing tối giản gồm 1 `JTextArea` hiển thị thông số thô dạng văn bản và 1 nút dừng.
 
 ---
@@ -28,7 +28,7 @@ Hệ thống SafeChat hiện được xây dựng trên:
 - Thông điệp hiển thị các thuật ngữ backend như "SHA-256 hợp lệ", "Opaque cursor", "Expected version", "Idempotency key".
 
 ### Vấn đề 3: Màn hình đăng nhập rườm rà, thiếu thẩm mỹ
-- Màn hình Auth hiển thị các trường kỹ thuật như IP máy chủ, Port, đường dẫn file `truststore.p12`, mật khẩu truststore ngay trước mắt người dùng.
+- Màn hình Auth hiển thị các trường kỹ thuật như IP máy chủ, Port, đường dẫn file `host/cổng`,  ngay trước mắt người dùng.
 - Thẻ đăng nhập không có nhận diện thương hiệu SafeChat tinh tế (chỉ là nhãn chữ thông thường), thiếu trạng thái kết nối trực quan sinh động.
 
 ### Vấn đề 4: Danh sách cuộc trò chuyện (Conversation List) chưa trực quan
@@ -56,7 +56,7 @@ Hệ thống SafeChat hiện được xây dựng trên:
 - Quản trị viên không thể quan sát trực quan các chỉ số tải: số kết nối, người dùng online, tổng số tin nhắn, thống kê AI moderation (số ảnh clear/warning/blocked), danh sách các phiên client đang kết nối và nhật ký hoạt động có lọc màu.
 
 ### Vấn đề 9: Người dùng phổ thông phải tiếp xúc với các khái niệm hạ tầng mạng
-- Người dùng chỉ muốn mở ứng dụng, nhập tài khoản và trò chuyện. Các thông số TCP, UDP, TLS, Truststore cần được đưa vào menu "Cài đặt kết nối nâng cao" và có giá trị mặc định thông minh.
+- Người dùng chỉ muốn mở ứng dụng, nhập tài khoản và trò chuyện. Các thông số TCP và UDP cần được đưa vào menu "Cài đặt kết nối nâng cao" và có giá trị mặc định thông minh.
 
 ---
 
@@ -69,7 +69,7 @@ Hệ thống SafeChat hiện được xây dựng trên:
 
 2. **Tái cấu trúc Màn hình Đăng nhập (Auth View):**
    - Thiết kế dạng Hero Card căn giữa màn hình với logo SafeChat, icon khiên bảo mật rực rỡ, khẩu hiệu "Nhắn tin an toàn & Bảo vệ bằng AI".
-   - Thu gọn cài đặt Máy chủ (Host:Port) và Truststore vào một ngăn có thể mở rộng (Collapsible Accordion / Advanced Settings Panel), ẩn mặc định.
+   - Thu gọn cài đặt Máy chủ (Host:Port vào một ngăn có thể mở rộng (Collapsible Accordion / Advanced Settings Panel), ẩn mặc định.
    - Thêm bộ chọn tìm kiếm LAN tự động thân thiện.
 
 3. **Tái cấu trúc Màn hình Chính (Desktop Shell):**

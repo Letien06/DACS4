@@ -11,15 +11,15 @@ import java.io.*;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 
-/** Required AI policy through real TCP/TLS sockets, with an explicitly injected fixture. */
+/** Required AI policy through real TCP sockets, with an explicitly injected fixture. */
 class SafeChatRuntimeTest {
     @TempDir Path dir;
     @ParameterizedTest
     @ValueSource(strings={"CLEAR","WARNING","BLOCKED","UNAVAILABLE"})
-    void imagePolicySurvivesRealTlsFrames(String status)throws Exception {
+    void imagePolicySurvivesRealTcpFrames(String status)throws Exception {
         ProtocolRuntimeTest fixture=new ProtocolRuntimeTest();fixture.dir=dir;fixture.setup();fixture.stop();
         var decision=new java.util.concurrent.atomic.AtomicReference<>(status);
-        fixture.server=new SocialServer(new SocialServer.Config(dir.resolve("ai.db"),dir.resolve("ai-media"),"127.0.0.1",0,0,0,10,fixture.serverTls,10*1024*1024,30*1024*1024,true),
+        fixture.server=new SocialServer(new SocialServer.Config(dir.resolve("ai.db"),dir.resolve("ai-media"),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,TestStorage.settings(dir.resolve("ai.db"))),
             (bytes,mime)->new ImageModerator.Decision(decision.get(),.6,.1,"test-fixture","fixture-model","Kết quả giả lập kiểm thử"));
         fixture.acceptor=Executors.newSingleThreadExecutor();fixture.running=fixture.acceptor.submit(()->{try{fixture.server.start();}catch(Exception e){throw new CompletionException(e);}});
         try {
@@ -53,7 +53,14 @@ class SafeChatRuntimeTest {
                     alice.call("MEDIA_IMAGE_CONFIRM",Map.of("mediaId",id));
                 }
                 alice.call("MESSAGE_SEND",send);
-                if("WARNING".equals(status))ProtocolRuntimeTest.error("IMAGE_WARNING",bob.attempt("MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id),UUID.randomUUID().toString()));
+                if ("WARNING".equals(status)) {
+                    ProtocolRuntimeTest.error("IMAGE_WARNING", bob.attempt("MEDIA_DOWNLOAD_INIT", Map.of("mediaId", id), UUID.randomUUID().toString()));
+                    ProtocolRuntimeTest.error("IMAGE_WARNING", bob.attempt("MEDIA_THUMBNAIL_GET", Map.of("mediaId", id), null));
+                } else {
+                    var thumbnail = bob.call("MEDIA_THUMBNAIL_GET", Map.of("mediaId", id));
+                    assertEquals("image/png", thumbnail.get("mimeType"));
+                    assertTrue(Base64.getDecoder().decode((String) thumbnail.get("data")).length > 0);
+                }
                 assertNotNull(bob.call("MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id,"warningAcknowledged","WARNING".equals(status))).get("transferId"));
                 assertFalse(((List<?>)bob.call("MESSAGE_HISTORY",Map.of("conversationId",cid,"limit",20)).get("items")).isEmpty());assertTrue(aid>0);
             }
