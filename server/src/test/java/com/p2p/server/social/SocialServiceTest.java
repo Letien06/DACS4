@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.database.SqlHelper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
@@ -88,14 +89,14 @@ class SocialServiceTest {
         friends();
         String media=UUID.randomUUID().toString();
         db.write(conn-> {
-            SocialService.update(conn,"INSERT INTO media(id,owner_id,purpose,original_name,mime_type,declared_size,actual_size,sha256,storage_key,state,created_at,expires_at) VALUES(?,?,'POST_IMAGE','a.png','image/png',10,10,?,?,'READY',?,?)",media,a,"0".repeat(64),media,System.currentTimeMillis(),System.currentTimeMillis()+60000);return null;
+            SqlHelper.update(conn,"INSERT INTO media(id,owner_id,purpose,original_name,mime_type,declared_size,actual_size,sha256,storage_key,state,created_at,expires_at) VALUES(?,?,'POST_IMAGE','a.png','image/png',10,10,?,?,'READY',?,?)",media,a,"0".repeat(64),media,System.currentTimeMillis(),System.currentTimeMillis()+60000);return null;
         }
         );
         Map<String,Object> post=call(a,"POST_CREATE",Map.of("content","","visibility","FRIENDS","mediaIds",List.of(media)));
         assertTrue(service.canAccessMedia(b,media));
         assertFalse(service.canAccessMedia(c,media));
         assertCode("INVALID_STATE",()->call(a,"POST_CREATE",Map.of("content","","mediaIds",List.of(media))));
-        assertEquals(1,db.<Integer>read(conn->SocialService.rows(conn,"SELECT id FROM posts").size()).intValue());
+        assertEquals(1,db.<Integer>read(conn->SqlHelper.rows(conn,"SELECT id FROM posts").size()).intValue());
         call(a,"POST_UPDATE",Map.of("postId",post.get("postId"),"content","","visibility","ONLY_ME","expectedVersion",1));
         assertFalse(service.canAccessMedia(b,media));
     }
@@ -158,7 +159,7 @@ class SocialServiceTest {
         long group=((Number)call(a,"GROUP_CREATE",Map.of("title","group")).get("conversationId")).longValue();
         long invite=((Number)call(a,"GROUP_INVITE",Map.of("conversationId",group,"targetUserId",b)).get("inviteId")).longValue();
         db.write(conn-> {
-            SocialService.update(conn,"UPDATE group_invites SET expires_at=0 WHERE id=?",invite);return null;
+            SqlHelper.update(conn,"UPDATE group_invites SET expires_at=0 WHERE id=?",invite);return null;
         }
         );
         assertCode("INVALID_STATE",()->call(b,"GROUP_INVITE_ACCEPT",Map.of("inviteId",invite)));
@@ -195,7 +196,7 @@ class SocialServiceTest {
             var right=executor.submit(second);
             gate.countDown();
             assertEquals(Set.of("PENDING","INCOMING_REQUEST_EXISTS"),Set.of(left.get(),right.get()));
-            assertEquals(1,db.<Integer>read(conn->SocialService.rows(conn,"SELECT id FROM relationships WHERE status='PENDING'").size()).intValue());
+            assertEquals(1,db.<Integer>read(conn->SqlHelper.rows(conn,"SELECT id FROM relationships WHERE status='PENDING'").size()).intValue());
         }
         finally {
             executor.shutdownNow();

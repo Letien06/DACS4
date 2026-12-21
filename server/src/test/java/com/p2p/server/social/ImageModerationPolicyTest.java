@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.database.SqlHelper;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,15 +82,15 @@ class ImageModerationPolicyTest {
     }
     @Test void absentOrInterruptedReviewDoesNotExposeThumbnailAfterRestart()throws Exception {
         String id=(String)upload(image("png"),"photo.png","image/png").get("mediaId");await(id,"CLEAR");
-        db.write(c->{SocialService.update(c,"UPDATE image_moderations SET status='CHECKING' WHERE media_id=?",id);return null;});
+        db.write(c->{SqlHelper.update(c,"UPDATE image_moderations SET status='CHECKING' WHERE media_id=?",id);return null;});
         media.close();openMedia();await(id,"UNAVAILABLE");MediaServiceTest.code("IMAGE_NOT_REVIEWED",()->send(id));
-        db.write(c->{SocialService.update(c,"DELETE FROM image_moderations WHERE media_id=?",id);return null;});
+        db.write(c->{SqlHelper.update(c,"DELETE FROM image_moderations WHERE media_id=?",id);return null;});
         MediaServiceTest.code("IMAGE_WARNING",()->call(alice,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id)));
         MediaServiceTest.code("IMAGE_NOT_REVIEWED",()->call(alice,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)));
     }
     @Test void genericFilesWorkAndUnsupportedImagesBecomeFailed()throws Exception {
         String id=(String)upload("hello".getBytes(),"notes.txt","text/plain").get("mediaId");send(id);assertEquals("NOT_IMAGE",review(id).get("status"));assertEquals(0,calls.get());
         MediaServiceTest.code("INVALID_REQUEST",()->upload(image("gif"),"spoof.bin","application/octet-stream"));
-        assertEquals(1L,db.<Long>read(c->SocialService.lng(SocialService.one(c,"SELECT count(*) AS amount FROM media WHERE state='FAILED'"),"amount")));
+        assertEquals(1L,db.<Long>read(c->SqlHelper.lng(SqlHelper.one(c,"SELECT count(*) AS amount FROM media WHERE state='FAILED'"),"amount")));
     }
 }

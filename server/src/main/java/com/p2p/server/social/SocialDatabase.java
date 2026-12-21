@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.database.SqlHelper;
 
 import java.nio.file.*;
 import java.sql.*;
@@ -93,7 +94,7 @@ public final class SocialDatabase implements AutoCloseable {
             for (int i = 1; i < statements.length; i++) {
                 if (!statements[i].isBlank()) statement.execute(statements[i]);
             }
-            SocialService.update(conn, "INSERT INTO schema_migrations VALUES(1,?,?)", checksum, System.currentTimeMillis());
+            SqlHelper.update(conn, "INSERT INTO schema_migrations VALUES(1,?,?)", checksum, System.currentTimeMillis());
         }
     }
 

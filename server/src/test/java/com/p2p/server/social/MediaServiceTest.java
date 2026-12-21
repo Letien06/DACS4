@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.database.SqlHelper;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -84,9 +85,9 @@ class MediaServiceTest {
   byte[] bytes="resume durable".getBytes(StandardCharsets.UTF_8);Map<String,Object> initial=init(alice,bytes,"CHAT_FILE","text/plain");chunk(alice,(String)initial.get("transferId"),0,Arrays.copyOf(bytes,4));
   String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("mediaId",initial.get("mediaId"),"size",bytes.length,"sha256",hash(bytes));
   Map<String,Object> first=media.execute(alice,"MEDIA_UPLOAD_RESUME",payload,key);
-  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_UPLOAD_RESUME' AND `key`=?",alice,key);return null;});
+  db.write(c->{SqlHelper.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_UPLOAD_RESUME' AND `key`=?",alice,key);return null;});
   Map<String,Object> retry=media.execute(alice,"MEDIA_UPLOAD_RESUME",payload,key);
-  assertEquals(first.get("transferId"),retry.get("transferId"));assertEquals(2,db.<Integer>read(c->SocialService.rows(c,"SELECT id FROM file_transfers WHERE media_id=?",initial.get("mediaId")).size()).intValue());
+  assertEquals(first.get("transferId"),retry.get("transferId"));assertEquals(2,db.<Integer>read(c->SqlHelper.rows(c,"SELECT id FROM file_transfers WHERE media_id=?",initial.get("mediaId")).size()).intValue());
  }
  @Test void downloadReplayAfterDisconnectRequiresFreshIntentAndOldCloseCannotKillNewSession()throws Exception{
   byte[] bytes="download durable".getBytes(StandardCharsets.UTF_8);String id=attachedChat(bytes);String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("mediaId",id);
@@ -96,15 +97,15 @@ class MediaServiceTest {
  }
  @Test void downloadIntentGapDoesNotDuplicateAndRestartReplayIsControlled()throws Exception{
   String id=attachedChat("recover".getBytes(StandardCharsets.UTF_8));String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("mediaId",id);Map<String,Object> first=media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key);
-  db.write(c->{SocialService.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_DOWNLOAD_INIT' AND `key`=?",bob,key);return null;});
+  db.write(c->{SqlHelper.update(c,"DELETE FROM idempotency_records WHERE actor_id=? AND operation='MEDIA_DOWNLOAD_INIT' AND `key`=?",bob,key);return null;});
   assertEquals(first.get("transferId"),media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key).get("transferId"));
   media.close();media=new MediaService(db,social,dir.resolve("storage"),1024*1024,2*1024*1024);Map<String,Object> replay=media.execute(bob,"MEDIA_DOWNLOAD_INIT",payload,key);assertEquals(Boolean.TRUE,replay.get("requiresResume"));assertEquals("FAILED",replay.get("state"));
  }
  @Test void suspendedActorCannotUploadOrReplayCachedMetadata()throws Exception{
   byte[] bytes="suspend".getBytes(StandardCharsets.UTF_8);String key=UUID.randomUUID().toString();Map<String,Object> payload=Map.of("purpose","CHAT_FILE","fileName","s.txt","mimeType","text/plain","size",bytes.length,"sha256",hash(bytes));Map<String,Object> init=media.execute(alice,"MEDIA_UPLOAD_INIT",payload,key);
-  db.write(c->{SocialService.update(c,"UPDATE users SET status='SUSPENDED',auth_version=auth_version+1 WHERE id=?",alice);return null;});
+  db.write(c->{SqlHelper.update(c,"UPDATE users SET status='SUSPENDED',auth_version=auth_version+1 WHERE id=?",alice);return null;});
   code("ACCOUNT_SUSPENDED",()->media.execute(alice,"MEDIA_UPLOAD_INIT",payload,key));code("ACCOUNT_SUSPENDED",()->chunk(alice,(String)init.get("transferId"),0,bytes));
-  assertEquals(0L,db.<Long>read(c->SocialService.lng(SocialService.one(c,"SELECT acknowledged_offset FROM file_transfers WHERE id=?",init.get("transferId")),"acknowledgedOffset")).longValue());
+  assertEquals(0L,db.<Long>read(c->SqlHelper.lng(SqlHelper.one(c,"SELECT acknowledged_offset FROM file_transfers WHERE id=?",init.get("transferId")),"acknowledgedOffset")).longValue());
  }
  @Test void thumbnailHasBoundedDimensionsChecksumAndCurrentAcl()throws Exception{
   ByteArrayOutputStream out=new ByteArrayOutputStream();BufferedImage source=new BufferedImage(800,400,BufferedImage.TYPE_INT_RGB);ImageIO.write(source,"png",out);String id=(String)upload(alice,out.toByteArray(),"POST_IMAGE","image/png").get("mediaId");
@@ -119,7 +120,7 @@ class MediaServiceTest {
 
  @Test void idleUploadExpiresTransferButKeepsMediaForResume()throws Exception{
   byte[] bytes="idle upload".getBytes(StandardCharsets.UTF_8);Map<String,Object> original=init(alice,bytes,"CHAT_FILE","text/plain");String transfer=(String)original.get("transferId"),id=(String)original.get("mediaId");chunk(alice,transfer,0,Arrays.copyOf(bytes,4));
-  db.write(c->{SocialService.update(c,"UPDATE file_transfers SET expires_at=0 WHERE id=?",transfer);return null;});media.cleanup();Map<String,Object> status=call(alice,"MEDIA_UPLOAD_STATUS",Map.of("mediaId",id));assertEquals("UPLOADING",status.get("state"));assertEquals("EXPIRED",status.get("transferState"));assertEquals(Boolean.TRUE,status.get("requiresResume"));code("TRANSFER_EXPIRED",()->chunk(alice,transfer,4,Arrays.copyOfRange(bytes,4,bytes.length)));
+  db.write(c->{SqlHelper.update(c,"UPDATE file_transfers SET expires_at=0 WHERE id=?",transfer);return null;});media.cleanup();Map<String,Object> status=call(alice,"MEDIA_UPLOAD_STATUS",Map.of("mediaId",id));assertEquals("UPLOADING",status.get("state"));assertEquals("EXPIRED",status.get("transferState"));assertEquals(Boolean.TRUE,status.get("requiresResume"));code("TRANSFER_EXPIRED",()->chunk(alice,transfer,4,Arrays.copyOfRange(bytes,4,bytes.length)));
   Map<String,Object> resumed=call(alice,"MEDIA_UPLOAD_RESUME",Map.of("mediaId",id,"size",bytes.length,"sha256",hash(bytes)));assertEquals(4L,((Number)resumed.get("acknowledgedOffset")).longValue());chunk(alice,(String)resumed.get("transferId"),4,Arrays.copyOfRange(bytes,4,bytes.length));assertEquals("READY",call(alice,"MEDIA_UPLOAD_COMMIT",Map.of("transferId",resumed.get("transferId"))).get("state"));
  }
  @Test void recoveryClampsShortTempAndFailedHashReleasesPhysicalReservation()throws Exception{
@@ -131,8 +132,8 @@ class MediaServiceTest {
 
  @Test void lateWorkerFailurePreservesCancelledAndVerifiedTerminalState()throws Exception{
   byte[] bytes="terminal download".getBytes(StandardCharsets.UTF_8);String id=attachedChat(bytes);
-  String cancelled=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");call(bob,"MEDIA_DOWNLOAD_CANCEL",Map.of("transferId",cancelled,"reason","USER_CANCEL"));assertFalse(media.abortDownload(bob,cancelled,"NOT_FOUND"));assertEquals("CANCELLED",db.read(c->SocialService.one(c,"SELECT state FROM file_transfers WHERE id=?",cancelled).get("state")));
-  String verified=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");media.downloadWindow(bob,verified);call(bob,"MEDIA_DOWNLOAD_ACK",Map.of("transferId",verified,"throughOffset",bytes.length));media.completion(bob,verified);call(bob,"MEDIA_DOWNLOAD_VERIFIED",Map.of("transferId",verified,"actualSize",bytes.length,"actualSha256",hash(bytes)));assertFalse(media.abortDownload(bob,verified,"NOT_FOUND"));assertEquals("VERIFIED",db.read(c->SocialService.one(c,"SELECT state FROM file_transfers WHERE id=?",verified).get("state")));
-  String active=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");assertTrue(media.abortDownload(bob,active,"IO_ERROR"));assertFalse(media.abortDownload(bob,active,"IO_ERROR"));assertEquals("FAILED",db.read(c->SocialService.one(c,"SELECT state FROM file_transfers WHERE id=?",active).get("state")));
+  String cancelled=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");call(bob,"MEDIA_DOWNLOAD_CANCEL",Map.of("transferId",cancelled,"reason","USER_CANCEL"));assertFalse(media.abortDownload(bob,cancelled,"NOT_FOUND"));assertEquals("CANCELLED",db.read(c->SqlHelper.one(c,"SELECT state FROM file_transfers WHERE id=?",cancelled).get("state")));
+  String verified=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");media.downloadWindow(bob,verified);call(bob,"MEDIA_DOWNLOAD_ACK",Map.of("transferId",verified,"throughOffset",bytes.length));media.completion(bob,verified);call(bob,"MEDIA_DOWNLOAD_VERIFIED",Map.of("transferId",verified,"actualSize",bytes.length,"actualSha256",hash(bytes)));assertFalse(media.abortDownload(bob,verified,"NOT_FOUND"));assertEquals("VERIFIED",db.read(c->SqlHelper.one(c,"SELECT state FROM file_transfers WHERE id=?",verified).get("state")));
+  String active=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");assertTrue(media.abortDownload(bob,active,"IO_ERROR"));assertFalse(media.abortDownload(bob,active,"IO_ERROR"));assertEquals("FAILED",db.read(c->SqlHelper.one(c,"SELECT state FROM file_transfers WHERE id=?",active).get("state")));
  }
 }

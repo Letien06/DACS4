@@ -64,6 +64,24 @@ Chạy `scripts/start-demo.ps1 -ConfigureAi` để nhập khóa API kín trong t
 
 Chưa có khóa API thì chat văn bản và tệp thông thường vẫn hoạt động; ảnh báo UNAVAILABLE. Không có bộ nhận diện bằng tên ảnh hoặc màu sắc giả làm AI. Kết quả kiểm thử tự động dùng fixture chỉ xác minh logic tích hợp và chính sách, không chứng minh độ chính xác mô hình.
 
+## Tìm chức năng trong mã máy chủ
+
+Các lớp sau nằm trong `server/src/main/java/com/p2p/server/social/`.
+
+| Công việc | Nơi bắt đầu |
+|---|---|
+| Mở cổng, quản lý phiên và dừng máy chủ | `SocialServer` |
+| Đọc khung TCP, quản lý hàng đợi gửi và ghi vào socket | `ClientConnection.read()`, `send()`, `write()` |
+| Kiểm tra phiên, giới hạn tần suất và chọn nơi xử lý | `RequestRouter.handle()`, `RateLimiter` |
+| Gửi lời mời kết bạn | `service/FriendService.sendFriendRequest()` |
+| Gửi tin, lấy lịch sử, xác nhận đã đọc | `service/MessageService.sendMessage()`, `getHistory()`, `acknowledge()` |
+| Quản lý nhóm và thành viên | `service/GroupService` |
+| Gửi tệp và điều phối tải xuống | `MediaTransferHandler`, `MediaService` |
+| Chuyển tín hiệu cuộc gọi | `CallSignalHandler` |
+| Phát sự kiện đến các phiên trực tuyến | `EventDispatcher.dispatchEvents()` |
+
+Ví dụ, với `MESSAGE_SEND`, `RequestRouter` lấy ID người gửi từ phiên đã xác thực. `SocialService.execute()` kiểm tra khóa chống lặp và gọi `dispatch()` để chuyển lệnh đến `MessageService`. Các lớp nghiệp vụ dùng chung kết nối JDBC do `SocialDatabase` cấp cho giao dịch. Khi ghi tin, số thứ tự trong phòng, nội dung, thông báo, sự kiện và kết quả chống lặp phải cùng được lưu hoặc cùng được hoàn tác. Sau khi giao dịch thành công, máy gửi nhận phản hồi `STORED` và `EventDispatcher` phát sự kiện `MESSAGE_CREATED` cho các thành viên trực tuyến.
+
 ## Build và kiểm thử
 
 Chạy `scripts/test-mysql.ps1 -Offline` để build, kiểm thử với các schema MySQL tạm và chạy hai bài thử trên JAR. Dùng `scripts/build-all.ps1 -Offline` cho bộ kiểm thử tương thích có SQLite khi có `.m2-local`, hoặc bỏ `-Offline` khi cần tải phụ thuộc. Dùng Maven 3.9 và Java 17. Script chạy toàn bộ kiểm thử trước khi tạo shaded JAR. Báo cáo JUnit trong `common/target/surefire-reports`, `server/target/surefire-reports`, `client/target/surefire-reports`.

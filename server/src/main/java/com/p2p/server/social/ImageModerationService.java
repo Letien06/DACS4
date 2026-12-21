@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.database.SqlHelper;
 
 import java.nio.file.*;
 import java.sql.*;
@@ -31,12 +32,12 @@ public final class ImageModerationService implements AutoCloseable {
             if ("CHECKING".equals(old.get("status"))) return false;
             long checkedAt = System.currentTimeMillis();
             if (old.isEmpty()) {
-                SocialService.update(c, """
+                SqlHelper.update(c, """
                     INSERT INTO image_moderations(media_id,sha256,status,provider,model,reason,policy_version,checked_at)
                     VALUES(?,?,'CHECKING','OpenAI','omni-moderation-latest','Đang kiểm tra ảnh bằng AI',?,?)
                     """, id, sha256, POLICY_VERSION, checkedAt);
             } else {
-                SocialService.update(c, """
+                SqlHelper.update(c, """
                     UPDATE image_moderations SET status='CHECKING',violence_score=0,graphic_score=0,
                         reason='Đang kiểm tra ảnh bằng AI',sender_confirmed=0,checked_at=? WHERE media_id=? AND sha256=?
                     """, checkedAt, id, sha256);
@@ -69,7 +70,7 @@ public final class ImageModerationService implements AutoCloseable {
         });
     }
     public Map<String,Object> review(String id) throws Exception { return db.read(c -> read(c,id)); }
-    static Map<String,Object> read(Connection c, String id) throws Exception {
+    public static Map<String,Object> read(Connection c, String id) throws Exception {
         try (PreparedStatement s = c.prepareStatement("SELECT * FROM image_moderations WHERE media_id=?")) {
             s.setString(1,id);
             try (ResultSet r = s.executeQuery()) {
@@ -92,7 +93,7 @@ public final class ImageModerationService implements AutoCloseable {
             return null;
         });
     }
-    static void requireSendable(Connection c, String id, boolean isImage) throws Exception {
+    public static void requireSendable(Connection c, String id, boolean isImage) throws Exception {
         Map<String,Object> review = read(c,id);
         if (review.isEmpty()) {
             if (isImage) throw new SocialException("IMAGE_NOT_REVIEWED","Ảnh chưa được AI kiểm tra.");

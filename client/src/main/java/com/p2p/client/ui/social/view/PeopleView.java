@@ -151,7 +151,9 @@ public final class PeopleView {
         long uid = id(user, "user");
         c.add(app.ui().horizontal(app.ui().avatar(user, 40), app.ui().button(name(user), () -> app.profile().showProfile(uid)), app.ui().label("@" + str(user, "username"), false)), BorderLayout.NORTH);
         c.add(app.ui().readable(str(user, "bio")), BorderLayout.CENTER);
-        c.add(app.ui().horizontal(app.ui().button("Kết bạn", () -> app.friends().sendFriendRequest(uid, () -> app.ui().info("Đã gửi lời mời kết bạn!"))),
+        c.add(app.ui().horizontal(app.ui().button("Kết bạn",
+                        () -> app.friends().sendFriendRequest(uid,
+                        () -> app.ui().info("Đã gửi lời mời kết bạn!"))),
                 app.ui().primary("Nhắn tin", () -> app.chatView().openDirect(uid))), BorderLayout.SOUTH);
         return c;
     }

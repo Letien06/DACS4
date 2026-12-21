@@ -1,4 +1,5 @@
 package com.p2p.server.social;
+import com.p2p.server.social.service.RequestFields;
 import com.p2p.common.social.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -368,7 +369,7 @@ class LoadRuntimeTest {
                     message.setInt(2,seq);
                     message.setInt(3,pair*2-(seq%2));
                     message.setString(4,UUID.randomUUID().toString());
-                    message.setString(5,fingerprints.hash(SocialService.map("conversationId",pair,"content","Fixture history "+seq,"mediaId",null)));
+                    message.setString(5,fingerprints.hash(RequestFields.map("conversationId",pair,"content","Fixture history "+seq,"mediaId",null)));
                     message.setString(6,"Fixture history "+seq);
                     message.setLong(7,now-5000+seq);
                     message.addBatch();
