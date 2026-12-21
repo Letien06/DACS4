@@ -1,8 +1,11 @@
 package com.p2p.server.ops;
-import com.p2p.server.social.*;
+import com.p2p.server.config.ServerConfig;
+import com.p2p.server.database.SocialDatabase;
+import com.p2p.server.service.SocialService;
+
+import java.io.*;
 import java.nio.file.*;
 import java.util.*;
-import java.io.*;
 
 /** Fictional text-only demo; no images are pre-approved or attached outside the AI policy. */
 public final class SafeChatDemoSeedTool {
@@ -10,7 +13,7 @@ public final class SafeChatDemoSeedTool {
         if(args.length!=2||!"--config".equals(args[0]))throw new IllegalArgumentException("--config <properties>");
         String password=System.getenv("SOCIAL_DEMO_PASSWORD");
         if(password==null||password.length()<10)throw new IllegalArgumentException("Set SOCIAL_DEMO_PASSWORD (at least 10 characters)");
-        var config = SocialServer.Config.load(Path.of(args[1]));
+        var config = ServerConfig.load(Path.of(args[1]));
         try (var lock = ApplicationLock.acquire(config.databasePath().getParent());
              var db = config.openDatabase()) {
             if (!seedIfEmpty(db, password)) {

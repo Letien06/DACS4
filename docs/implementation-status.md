@@ -2,7 +2,11 @@
 
 ## SafeChat trên MySQL
 
-Máy chủ dùng MySQL InnoDB và Connector/J, cổng cơ sở dữ liệu cục bộ 3316. Máy khách Swing tiếp tục dùng TCP/UDP. Xem README.md để chạy, sao lưu và phục hồi. Lượt kiểm thử trên Windows dùng JDK 21, biên dịch cho Java 17. Có 98 kiểm thử Maven đạt, gồm các bài tương thích SQLite. Hai bài chạy JAR đạt với MySQL dùng dữ liệu tạm. AI được kiểm tra bằng phản hồi mô phỏng và trường hợp thiếu khóa. Số đo tải nằm trong qa/performance.json của gói phát hành.
+Máy chủ dùng MySQL InnoDB và Connector/J, cổng cơ sở dữ liệu cục bộ 3316. Máy khách Swing dùng TCP/UDP. Xem README.md để chạy, sao lưu và phục hồi.
+
+Ngày 21/12/2026, cả 100 bài kiểm thử Maven đều đạt trên Windows với Java 17, gồm 3 bài ở common, 21 ở client và 76 ở server. Hai bài chạy JAR với MySQL tạm cũng đạt. Các tình huống kiểm duyệt ảnh dùng kết quả mô phỏng và trường hợp thiếu khóa API.
+
+Với 20 máy khách đã đăng nhập, 50.000 tin nhắn và 10.000 bài viết, phân vị 95 của thời gian nhận phản hồi STORED là 265,9 ms. Trong lúc truyền tệp, chỉ số này là 365,8 ms. Đây là số đo cục bộ của một lượt chạy. Tệp `server/target/qa/performance.json` lưu kết quả của lượt kiểm thử tải gần nhất.
 
 ## Mốc triển khai cũ trên SQLite
 
@@ -21,7 +25,7 @@ Cập nhật ngày 08/10/2026. Đây là bản triển khai trong working tree t
 | B12/B16/B25/B30/B32/B33/B39/B41 | Swing MVC với SocialWindow điều hướng, các View theo chức năng, bộ điều khiển phiên, tin nhắn, bạn bè và sự kiện. Media và thumbnail chạy nền. Sau khi nối lại TCP người dùng cần đăng nhập lại | Client compile và state/transport tests; các test fixture chưa chứng minh toàn checklist UI hoặc đa máy |
 | B43–B46 | Load harness, offline backup/restore có application lock và inventory/hash, seed 6 account giả, TCP/launch/ops/release scripts | BackupToolTest và full LoadRuntimeTest PASS; packaged Windows/restore smoke PASS, chi tiết bên dưới |
 
-V2 dùng envelope bean và `Map<String,Object>` cho payload/result, có whitelist schema/validation và authority lấy từ session ở server. Logic nghiệp vụ/policy tập trung trong SocialService; đây chưa phải cây DTO/service/repository riêng cho từng aggregate như sơ đồ dự kiến. Mô tả này phản ánh code thực tế, không gọi các map tùy ý là typed DTO đầy đủ. MiniChat v1 còn trong source để tham chiếu; main class trong shaded JAR mặc định chạy v2.
+V2 dùng WireMessage và `Map<String,Object>` cho payload. RequestRouter kiểm tra phiên, SocialService điều phối giao dịch và các lớp nghiệp vụ gọi repository theo từng chức năng.
 
 ## Bằng chứng tự động và cách chạy
 
@@ -81,7 +85,7 @@ Sau full package, server JAR chạy từ thư mục tạm mới với config ri�
 
 | Task | Requirement / QA | Trạng thái và evidence thực tế |
 |---|---|---|
-| B00 | Baseline / QA-BASE | Một phần: baseline Git cf36ff6, legacy FrameCodecTest/LocalConnectionIntegrationTest PASS; chưa có walkthrough hai GUI v1 trước thay đổi. |
+| B00 | Baseline / QA-BASE | Mốc tham chiếu ban đầu là commit cf36ff6. |
 | B01 | Rubric/phạm vi | Chưa xác nhận bên ngoài source: quyết định TCP+UDP và P0/P1 có trong plan; chưa có rubric/ngày nộp/đội nhóm mới được xác nhận. |
 | B02 | Tracker/JDK/build | Có mapping tại bảng này, UTF-8/JDK 17; full package 95 test PASS (common 6/server 76/client 13); source rebuild trên máy sạch còn thuộc gate release. |
 | B03 | BR-01 / QA-NET01–02 | Source + SocialProtocolTest; bean envelope/map whitelist, chưa tách class DTO riêng cho mọi command như thiết kế. |

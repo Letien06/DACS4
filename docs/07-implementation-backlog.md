@@ -93,7 +93,7 @@ B10-B11/B22-B24/B31 → B40-B41 (admin)
 Tất cả → B42-B47
 ```
 
-Nếu 3 người: A common/server/auth/data/relations; B Swing/social screens/post/feed; C chat/media/UDP/QA. Đây chỉ là gợi ý, không phân công thật khi chưa biết team. Phải chốt DTO/policy và migration owner trước khi làm song song. Không để hai người sửa một migration version hoặc giant ChatFrame cùng lúc.
+Nếu chia nhóm, có thể phân công theo ba mảng gồm giao thức và dữ liệu, giao diện và tính năng xã hội, truyền tệp và kiểm thử. Thống nhất giao diện giữa các phần trước khi triển khai.
 
 ## 9. Mẫu một task triển khai
 

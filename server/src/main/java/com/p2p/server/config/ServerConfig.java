@@ -1,48 +1,129 @@
 package com.p2p.server.config;
 
+import com.p2p.common.social.*;
+import com.p2p.server.database.MySqlSettings;
+import com.p2p.server.database.SocialDatabase;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.Set;
 
-public final class ServerConfig {
-    private final int port;
-    private final Path databasePath;
-    private final int maxClients;
-    private final long maxFileSize;
-
-    private ServerConfig(int port, Path databasePath, int maxClients, long maxFileSize) {
-        this.port = port;
-        this.databasePath = databasePath;
-        this.maxClients = maxClients;
-        this.maxFileSize = maxFileSize;
+public record ServerConfig(
+        Path databasePath,
+        Path storageRoot,
+        String bind,
+        int tcpPort,
+        int discoveryPort,
+        int typingPort,
+        int maxConnections,
+        long userQuota,
+        long serverQuota,
+        boolean imageModerationRequired,
+        MySqlSettings mysql) {
+    public ServerConfig(
+            Path databasePath,
+            Path storageRoot,
+            String bind,
+            int tcpPort,
+            int discoveryPort,
+            int typingPort,
+            int maxConnections,
+            long userQuota,
+            long serverQuota,
+            boolean imageModerationRequired) {
+        this(
+                databasePath,
+                storageRoot,
+                bind,
+                tcpPort,
+                discoveryPort,
+                typingPort,
+                maxConnections,
+                userQuota,
+                serverQuota,
+                imageModerationRequired,
+                null);
     }
 
-    public static ServerConfig load(Path path) throws IOException {
+    public SocialDatabase openDatabase() throws Exception {
+        return mysql == null ? new SocialDatabase(databasePath) : new SocialDatabase(mysql);
+    }
+
+    public String databaseLabel() {
+        return mysql == null ? "SQLite " + databasePath.toAbsolutePath() : mysql.toString();
+    }
+
+    /** Compatibility constructor for the inherited application's isolated test fixtures. */
+    public ServerConfig(
+            Path databasePath,
+            Path storageRoot,
+            String bind,
+            int tcpPort,
+            int discoveryPort,
+            int typingPort,
+            int maxConnections,
+            long userQuota,
+            long serverQuota) {
+        this(
+                databasePath,
+                storageRoot,
+                bind,
+                tcpPort,
+                discoveryPort,
+                typingPort,
+                maxConnections,
+                userQuota,
+                serverQuota,
+                false);
+    }
+
+    public static ServerConfig load(Path file) throws Exception {
         Properties p = new Properties();
-        if (Files.exists(path)) {
-            try (InputStream in = Files.newInputStream(path)) { p.load(in); }
+        try (InputStream in = Files.newInputStream(file)) {
+            p.load(in);
         }
-        int port = integer(p, "server.port", 5000);
-        Path db = Path.of(p.getProperty("database.path", "data/p2p-chat.db"));
-        int maxClients = integer(p, "max.clients", 100);
-        long maxFileSize = longValue(p, "max.file.size", 2L * 1024 * 1024 * 1024);
-        return new ServerConfig(port, db, maxClients, maxFileSize);
+        Path base =
+                file.toAbsolutePath()
+                        .getParent()
+                        .resolve(p.getProperty("app.root", "../.."))
+                        .normalize();
+        String engine = p.getProperty("database.engine", "sqlite");
+        if (!Set.of("mysql", "sqlite").contains(engine))
+            throw new IOException("Unknown database.engine");
+        MySqlSettings mysql =
+                engine.equals("mysql")
+                        ? new MySqlSettings(
+                                base.resolve(
+                                        p.getProperty(
+                                                "database.mysql.client",
+                                                "data/mysql-local/client.local")))
+                        : null;
+        return new ServerConfig(
+                base.resolve(p.getProperty("database.path", "data/social-network.db")),
+                base.resolve(p.getProperty("storage.root", "data/media")),
+                p.getProperty("server.bind", "0.0.0.0"),
+                integer(p, "server.tcp.port", 5000, 1, 65535),
+                integer(p, "server.udp.discovery.port", 5001, 1, 65535),
+                integer(p, "server.udp.realtime.port", 5002, 1, 65535),
+                integer(p, "server.max.connections", 50, 1, 100),
+                longValue(p, "media.user.quota.bytes", 200L * 1024 * 1024),
+                longValue(p, "media.server.quota.bytes", 10L * 1024 * 1024 * 1024),
+                true,
+                mysql);
     }
 
-    private static int integer(Properties p, String key, int fallback) {
-        try { return Integer.parseInt(p.getProperty(key, String.valueOf(fallback))); }
-        catch (NumberFormatException e) { return fallback; }
+    private static int integer(Properties p, String key, int fallback, int min, int max) {
+        int v = Integer.parseInt(p.getProperty(key, String.valueOf(fallback)));
+        if (v < min || v > max) throw new IllegalArgumentException("Invalid " + key);
+        return v;
     }
 
     private static long longValue(Properties p, String key, long fallback) {
-        try { return Long.parseLong(p.getProperty(key, String.valueOf(fallback))); }
-        catch (NumberFormatException e) { return fallback; }
+        long v = Long.parseLong(p.getProperty(key, String.valueOf(fallback)));
+        if (v <= 0) throw new IllegalArgumentException("Invalid " + key);
+        return v;
     }
-
-    public int port() { return port; }
-    public Path databasePath() { return databasePath; }
-    public int maxClients() { return maxClients; }
-    public long maxFileSize() { return maxFileSize; }
 }

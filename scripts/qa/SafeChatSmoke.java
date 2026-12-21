@@ -1,9 +1,13 @@
+import com.p2p.server.ai.ImageModerator;
+import com.p2p.server.config.ServerConfig;
+import com.p2p.server.database.MySqlSettings;
+import com.p2p.server.database.SocialDatabase;
+import com.p2p.server.network.SocialServer;
+import com.p2p.server.ops.SafeChatDemoSeedTool;
 import com.p2p.client.network.social.*;
 import com.p2p.client.ui.Theme;
 import com.p2p.client.ui.social.SocialWindow;
 import com.p2p.common.social.*;
-import com.p2p.server.social.*;
-import com.p2p.server.ops.SafeChatDemoSeedTool;
 import javax.swing.*;
 import javax.imageio.ImageIO;
 import java.awt.*;
@@ -34,8 +38,7 @@ public final class SafeChatSmoke {
             }
         }
 
-
-        SocialServer server=new SocialServer(new SocialServer.Config(database,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,mysql),
+        SocialServer server=new SocialServer(new ServerConfig(database,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,mysql),
             (bytes,mime)->new ImageModerator.Decision("WARNING",.6,.1,"test-fixture","fixture-model","Cảnh báo giả lập để kiểm thử giao diện"));
         AtomicReference<Throwable> failure=new AtomicReference<>();Thread serving=new Thread(()->{try{server.start();}catch(Throwable e){failure.set(e);}});serving.start();
         SocialClient alice=null,bob=null;UdpClient ua=null,ub=null;SocialWindow[] window={null};

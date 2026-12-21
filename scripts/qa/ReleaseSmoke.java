@@ -1,8 +1,9 @@
+import com.p2p.server.config.ServerConfig;
+import com.p2p.server.network.SocialServer;
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.p2p.client.network.social.*;
 import com.p2p.client.ui.social.SocialWindow;
 import com.p2p.common.social.*;
-import com.p2p.server.social.SocialServer;
 import javax.swing.*;
 import javax.imageio.ImageIO;
 import java.awt.*;
@@ -20,7 +21,7 @@ import java.util.function.BooleanSupplier;
 public final class ReleaseSmoke {
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args.length==0?".":args[0]).toAbsolutePath().normalize();Path file=args.length>1?Path.of(args[1]):root.resolve("server/config/social.properties");
-        SocialServer.Config base=SocialServer.Config.load(file);SocialServer.Config config=new SocialServer.Config(base.databasePath(),base.storageRoot(),"127.0.0.1",0,0,0,base.maxConnections(),base.userQuota(),base.serverQuota());
+        ServerConfig base=ServerConfig.load(file);ServerConfig config=new ServerConfig(base.databasePath(),base.storageRoot(),"127.0.0.1",0,0,0,base.maxConnections(),base.userQuota(),base.serverQuota());
         String password=System.getenv("SOCIAL_DEMO_PASSWORD");if(password==null||password.length()<10)throw new IllegalArgumentException("Set SOCIAL_DEMO_PASSWORD for seeded demo accounts");
         AtomicReference<Throwable> serverError=new AtomicReference<>();SocialServer server=new SocialServer(config);Thread serving=new Thread(()->{try{server.start();}catch(Throwable e){serverError.set(e);}},"release-smoke-server");serving.start();
         SocialClient alice=null,bob=null;UdpClient aliceUdp=null,bobUdp=null;SocialWindow[] window={null};

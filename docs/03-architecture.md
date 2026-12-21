@@ -80,37 +80,13 @@ Khi A nhấn **Kết bạn**, `PeopleView.userCard` gọi `FriendController.send
 
 Khi A nhấn **Gửi**, `ChatView` gọi `MessageController.sendMessage`. Bộ điều khiển giữ một `PendingMessage` trong `ChatState` trước khi gửi `MESSAGE_SEND`. Khi nhận phản hồi hoặc sự kiện, `ChatState.upsertMessage` gộp dữ liệu theo mã tin. `MessageRenderer` hiển thị kết quả. Nếu mất phản hồi, `retryMessage` tra cứu bằng `MESSAGE_LOOKUP` trước khi gửi lại với cùng mã tin và khóa chống trùng.
 
-## 2. Phân lớp và cấu trúc dự kiến
+## 2. Cấu trúc mã nguồn
 
-```text
-common/src/main/java/com/p2p/common/
-  protocol/       envelope, frame, command, error, UDP DTO
-  dto/            auth, profile, friendship, post, chat, media...
-  validation/     limits và kiểm input dùng chung
-server/src/main/java/com/p2p/server/
-  bootstrap/      wiring, lifecycle, config
-  network/tcp/    acceptor, reader, writer, dispatcher
-  network/udp/    discovery, registration, typing, HMAC
-  session/        authenticated identity, heartbeat, registry
-  application/    AuthService, ProfileService, FriendshipService
-                  PostService, ChatService, MediaService
-                  NotificationService, ModerationService
-  policy/         PostPolicy, ChatPolicy, ProfilePolicy, AdminPolicy
-  repository/     SQL từng aggregate, không gửi socket
-  database/       migrations, TransactionExecutor, query executor
-  storage/        quota, paths, checksum, recovery, cleanup
-  events/         outbox dispatcher, invalidation, audience policy
-  admin/          bootstrap tool, audit
-client/src/main/java/com/p2p/client/
-  network/        TCP, request futures, timeout, reader/writer, UDP
-  service/        auth, feed, chat, profile, media, notification
-  state/          current user, connection, paged cache, cursors
-  controller/     screen actions và orchestration
-  ui/             views/panels/dialogs + theme
-  storage/        temp download, cache, drafts nếu thêm P2
-```
+- `common/src/main/java/com/p2p/common/social/` chứa WireMessage, Json, WireCodec và UdpCodec.
+- `client/src/main/java/com/p2p/client/` có ClientMain, transport trong `network/social/` và giao diện trong `ui/social/`. Giao diện chia thành view, controller, model, component và service.
+- `server/src/main/java/com/p2p/server/` có ServerMain, các gói network, controller, service, repository, database, ai, config, security, exception, ui và ops.
 
-Đây là cây mục tiêu; chưa cần tạo hàng loạt class rỗng. Dùng package hiện tại và refactor từng lát cắt. Common chứa DTO/codec, không chứa JDBC, Swing hoặc authority nghiệp vụ. Shared validation giúp UI báo nhanh; server vẫn validate độc lập.
+Server kiểm tra quyền độc lập với giao diện. Lớp nghiệp vụ điều phối giao dịch và truyền kết nối JDBC cho repository.
 
 Luồng request: frame decode → envelope/version/schema validation → session/auth → handler → service policy/transaction → DTO response. SQLException/IOException không lộ stack/path vào response. Transport không thực hiện INSERT trực tiếp.
 
@@ -132,7 +108,7 @@ Luồng request: frame decode → envelope/version/schema validation → session
 - Reader dispatch response tới CompletableFuture theo requestId; event tới service/state, rồi mới invokeLater cập nhật view.
 - File chunk tới TransferService trực tiếp, không đưa Base64 của mọi chunk vào event queue EDT. Progress throttle khoảng 100–200 ms; chỉ UI model nhỏ được post lên EDT.
 - Client outbound queue hữu hạn tương tự server; khi mất kết nối vô hiệu hóa mutation, giữ pending ID trong RAM để tra lại sau login. Không tự gửi lại mutation với ID mới.
-- Reconnect tạo transport mới; không reuse executor đã shutdown trong ChatClient v1.
+- Khi kết nối lại, client tạo kết nối mới và đồng bộ trạng thái phiên.
 
 ## 4. MySQL và giao dịch
 

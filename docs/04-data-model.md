@@ -178,13 +178,11 @@ Nếu notification nhiều người không thể tạo nhanh trong transaction, 
 - READY orphan/UPLOADING expire sau 24h; temp transfer terminal dọn, metadata FAILED giữ phục vụ chẩn đoán ngắn hạn. Outbox handled dọn 7 ngày; audit/report không tự dọn trong đồ án.
 - Post/comment soft-delete giữ metadata; file không còn reference dọn sau 7 ngày bằng GC. Direct history giữ; không có API hard delete user.
 
-## 8. Migration từ MiniChat
+## 8. Chuyển dữ liệu SafeChat
 
-**Phương án khuyến nghị cho cuối kỳ: DB v2 mới** `data/social-network.db`, DB cũ `p2p-chat.db` giữ nguyên để demo bài tập. User v1 có hash rỗng và tên Unicode không theo quy tắc username mới; không tự coi người nhập cùng tên là chủ tài khoản cũ.
+Máy chủ dùng MySQL. Công cụ `com.p2p.server.ops.MigrateToMySql` hỗ trợ nhập cơ sở dữ liệu SafeChat tương thích theo [hướng dẫn trong README](../README.md). Cần sao lưu trước khi chuyển dữ liệu.
 
-Nếu cần nhập dữ liệu cũ: công cụ offline có mapping admin xác nhận oldUserId → newUserId sau user đăng ký; username conflict được xử lý; message type/room được chuyển có audit. Không copy hash rỗng rồi cho login. Tệp relay không lưu server thì không thể phục hồi từ metadata shared_files.
-
-Quy trình migration v2:
+Quy trình kiểm tra phiên bản lược đồ
 
 1. Backup trước nâng schema; không sửa database đang dùng bằng tay.
 2. Đọc schema_migrations/checksum; từ chối DB có version cao hơn app hoặc checksum migration cũ đổi.

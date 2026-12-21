@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.util.Set;
+
 /** Process-wide data ownership shared by the server and offline maintenance tools. */
 public final class ApplicationLock implements AutoCloseable {
     private final FileChannel channel;

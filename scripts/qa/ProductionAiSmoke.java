@@ -1,4 +1,8 @@
-import com.p2p.server.social.*;
+import com.p2p.server.ai.OpenAiImageModerator;
+import com.p2p.server.config.ServerConfig;
+import com.p2p.server.database.MySqlSettings;
+import com.p2p.server.database.SocialDatabase;
+import com.p2p.server.network.SocialServer;
 import com.p2p.server.ops.SafeChatDemoSeedTool;
 import com.p2p.client.network.social.*;
 import com.p2p.common.social.*;
@@ -27,7 +31,7 @@ public class ProductionAiSmoke {
             }
         }
 
-        var server=new SocialServer(new SocialServer.Config(db,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,mysql));
+        var server=new SocialServer(new ServerConfig(db,qa.resolve("media-"+UUID.randomUUID()),"127.0.0.1",0,0,0,10,10*1024*1024,30*1024*1024,true,mysql));
         Thread serving=new Thread(()->{try{server.start();}catch(Exception e){throw new RuntimeException(e);}});serving.start();
         try {
             long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(server.tcpPort()==0){if(System.nanoTime()>end)throw new AssertionError("Server deadline");Thread.sleep(10);}

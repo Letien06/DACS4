@@ -132,7 +132,7 @@ Chọn file -> MEDIA_UPLOAD_INIT -> server kiểm kích thước/quota
 -> receiver MEDIA_DOWNLOAD_INIT -> nhận chunk -> verify SHA-256
 ```
 
-Đây là protocol v2 đang chạy; `FILE_OFFER` là luồng legacy. Upload được lưu trên server trước khi đính kèm message; không cần receiver online hoặc accept trước upload. Server không tin filename, MIME hoặc size do client khai báo. Timeout/abort dọn file tạm; download kiểm quyền hiện tại.
+Tệp được tải lên server trước khi đính kèm vào tin nhắn. Người nhận có thể tải tệp sau. Server kiểm tra loại tệp, kích thước và quyền tải xuống.
 
 ## 7. Gửi ảnh có AI
 

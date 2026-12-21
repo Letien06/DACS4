@@ -1,12 +1,17 @@
 package com.p2p.server.ops;
-import com.p2p.server.social.*;
-import javax.imageio.ImageIO;
+import com.p2p.server.database.SocialDatabase;
+import com.p2p.server.service.MediaService;
+import com.p2p.server.service.SocialService;
+
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+
+import javax.imageio.ImageIO;
+
 /** Explicit disposable demonstration fixture. Credentials come from the operator environment. */
 public final class DemoSeedTool {
     private DemoSeedTool() {

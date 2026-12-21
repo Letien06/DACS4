@@ -1,7 +1,8 @@
 package com.p2p.server.ops;
 
-import com.p2p.server.social.MediaService;
-import com.p2p.server.social.SocialServer;
+import com.p2p.server.config.ServerConfig;
+import com.p2p.server.service.MediaService;
+
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
@@ -16,7 +17,7 @@ public final class MigrateToMySql {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 2) throw new IllegalArgumentException("Expected <social.properties> <source.db>");
-        var config = SocialServer.Config.load(Path.of(args[0]));
+        var config = ServerConfig.load(Path.of(args[0]));
         if (config.mysql() == null) throw new IllegalArgumentException("MySQL target required");
         Path source = Path.of(args[1]).toRealPath();
         try (var lock = ApplicationLock.acquire(config.databasePath().getParent());

@@ -114,7 +114,7 @@ Mục tiêu server heap ổn định dưới budget 512MiB trên workload bounde
 
 ### Build và entry point hiện tại
 
-Từ root `chat_message`, lệnh có sẵn: `mvn test`, `mvn package` khi Maven trong PATH; Windows có `scripts/build-all.ps1` tìm Maven bundled và package, Linux có `scripts/build-all.sh`. Hai JAR hiện đặt ở server/client target với classifier shaded. Shaded JAR mặc định dùng `com.p2p.server.social.SocialServer` và `com.p2p.client.ClientMain`/SocialWindow; MiniChat v1 vẫn còn trong source. Bằng chứng package/smoke được ghi riêng trong implementation-status; không suy ra Linux/LAN pass từ một build Windows.
+Tại thư mục `chat-java`, chạy `scripts/test-mysql.ps1 -Offline` để build và kiểm thử với schema tạm. Hai JAR có classifier shaded trong thư mục target của server và client. Điểm vào lần lượt là `com.p2p.server.ServerMain` và `com.p2p.client.ClientMain`.
 
 ### Artifact release v2
 

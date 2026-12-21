@@ -1,6 +1,6 @@
 # 06 — Màn hình Desktop và luồng trải nghiệm
 
-Thiết kế Swing mục tiêu; tái dùng FlatLaf/Theme/AppIcon nhưng tách ChatFrame thành panel/controller/service. Bố cục chat trong tài liệu Studocu được dùng làm tham khảo chức năng và cấu trúc trải nghiệm, không phải yêu cầu sao chép code/asset hoặc giống từng pixel với web React/Tailwind. Gọi video/WebRTC không thuộc phạm vi phiên bản đồ án cá nhân. Mỗi màn hình cần trạng thái loading, empty, error, disconnected và không được treo EDT.
+Giao diện Swing của SafeChat dùng FlatLaf, Theme và AppIcon. SocialWindow kết nối các view với controller và trạng thái phiên.
 
 ## 0. Mục tiêu chuyển đổi từ web sang desktop
 
@@ -95,12 +95,11 @@ ConnectionState: DISCONNECTED/CONNECTING/NEGOTIATING/AUTHENTICATED/RECONNECTING/
 
 Lỗi notification/post unavailable xóa preview/text khỏi state view liên quan; cache media theo session và permission version. Logout clear private state, pending futures, UDP key, in-memory caches; xóa temp không resume được theo policy. File đã user chủ động lưu không tự xóa.
 
-## 5. Refactor UI hiện có
+## 5. Tổ chức giao diện
 
-- LoginFrame hiện nhập nickname/IP, port hardcode: tách server connection và account auth.
-- ChatFrame hiện vừa render, gửi socket, file I/O, history RAM: chuyển message/transfer state sang service, giữ view nhận DTO.
-- ChatClient listener không invokeLater tất cả frame; response/event decode ngoài EDT, chỉ UI patch invokeLater.
-- Bubble/file card/Theme tái dùng; online list thay thành friend presence, không toàn user session.
+- AuthView dựng biểu mẫu đăng nhập. SessionController điều phối kết nối và xác thực.
+- ChatView hiển thị tin. MessageController điều phối gửi tin và theo dõi trạng thái gửi.
+- SocialClient đọc phản hồi và sự kiện ngoài luồng giao diện. Các thay đổi giao diện được chuyển sang luồng sự kiện Swing.
 - Post list/thumbnail không tạo component vô hạn; paging và cache bounded, dispose listener khi chuyển/đóng view.
 
 ## 6. Chất lượng UI cần nghiệm thu

@@ -1,12 +1,14 @@
 package com.p2p.server.ops;
 import com.p2p.common.social.Json;
-import com.p2p.server.social.MediaService;
-import com.p2p.server.social.SocialDatabase;
+import com.p2p.server.database.SocialDatabase;
+import com.p2p.server.service.MediaService;
+
 import java.io.*;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.*;
 import java.util.*;
+
 /** Offline SQLite/media snapshots. Every destination is new; no running database is copied. */
 public final class BackupTool {
     public record ObjectEntry(String mediaId,String path,long size,String sha256,String state) {

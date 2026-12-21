@@ -66,21 +66,23 @@ Chưa có khóa API thì chat văn bản và tệp thông thường vẫn hoạt
 
 ## Tìm chức năng trong mã máy chủ
 
-Các lớp sau nằm trong `server/src/main/java/com/p2p/server/social/`.
+Mở `server/src/main/java/com/p2p/server/`. Điểm vào của JAR là `ServerMain.main()`. Cấu hình được đọc bởi `config/ServerConfig`. Cửa sổ giám sát nằm ở `ui/ServerMonitor`.
 
-| Công việc | Nơi bắt đầu |
+| Công việc | Lớp và phương thức |
 |---|---|
-| Mở cổng, quản lý phiên và dừng máy chủ | `SocialServer` |
-| Đọc khung TCP, quản lý hàng đợi gửi và ghi vào socket | `ClientConnection.read()`, `send()`, `write()` |
-| Kiểm tra phiên, giới hạn tần suất và chọn nơi xử lý | `RequestRouter.handle()`, `RateLimiter` |
-| Gửi lời mời kết bạn | `service/FriendService.sendFriendRequest()` |
-| Gửi tin, lấy lịch sử, xác nhận đã đọc | `service/MessageService.sendMessage()`, `getHistory()`, `acknowledge()` |
-| Quản lý nhóm và thành viên | `service/GroupService` |
-| Gửi tệp và điều phối tải xuống | `MediaTransferHandler`, `MediaService` |
-| Chuyển tín hiệu cuộc gọi | `CallSignalHandler` |
-| Phát sự kiện đến các phiên trực tuyến | `EventDispatcher.dispatchEvents()` |
+| Mở cổng, quản lý phiên TCP, UDP và điều phối sự kiện | `network/SocialServer`, `UdpService`, `EventDispatcher` |
+| Đọc và ghi khung TCP, quản lý hàng đợi gửi | `network/ClientConnection.read()`, `send()`, `write()` |
+| Kiểm tra phiên và chọn bộ xử lý lệnh | `controller/RequestRouter.handle()`, `dispatch()` |
+| Đăng ký và đăng nhập | `controller/AuthController` → `service/AuthService` → `repository/UserRepository` |
+| Gửi lời mời kết bạn | `controller/FriendController` → `service/SocialService` → `FriendService.sendFriendRequest()` → `repository/FriendRepository.createPending()` |
+| Nhắn tin và quản lý nhóm | `controller/MessageController`, `GroupController` → `service/SocialService` → `MessageService`, `GroupService` → `repository/MessageRepository`, `GroupRepository` |
+| Lưu thông báo | `service/ServiceContext.notifyUser()` → `repository/NotificationRepository.upsert()` |
+| Gửi tệp và kiểm tra ảnh | `controller/MediaController`, `network/DownloadPump`, `service/MediaService`, `ImageModerationService`, `ai/ImageModerator` |
+| Chuyển tín hiệu cuộc gọi, giới hạn tần suất | `network/CallSignalHandler`, `RateLimiter` |
 
-Ví dụ, với `MESSAGE_SEND`, `RequestRouter` lấy ID người gửi từ phiên đã xác thực. `SocialService.execute()` kiểm tra khóa chống lặp và gọi `dispatch()` để chuyển lệnh đến `MessageService`. Các lớp nghiệp vụ dùng chung kết nối JDBC do `SocialDatabase` cấp cho giao dịch. Khi ghi tin, số thứ tự trong phòng, nội dung, thông báo, sự kiện và kết quả chống lặp phải cùng được lưu hoặc cùng được hoàn tác. Sau khi giao dịch thành công, máy gửi nhận phản hồi `STORED` và `EventDispatcher` phát sự kiện `MESSAGE_CREATED` cho các thành viên trực tuyến.
+Với `MESSAGE_SEND`, `RequestRouter` lấy ID người gửi từ phiên đã xác thực. `MessageController` kiểm tra giới hạn gửi. `SocialService.execute()` kiểm tra khóa chống lặp rồi gọi `dispatch()` để chuyển lệnh đến `MessageService`. Các repository dùng chung kết nối JDBC do `database/SocialDatabase` cấp cho giao dịch. Số thứ tự trong phòng, nội dung, thông báo, sự kiện và kết quả chống lặp được lưu hoặc hoàn tác cùng nhau. Sau khi giao dịch thành công, máy gửi nhận phản hồi `STORED` và `EventDispatcher` phát sự kiện `MESSAGE_CREATED` cho các thành viên trực tuyến.
+
+Các công cụ sao lưu, chuyển dữ liệu và tạo dữ liệu minh họa nằm trong `ops/`.
 
 ## Build và kiểm thử
 

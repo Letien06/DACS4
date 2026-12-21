@@ -1,6 +1,6 @@
 # 05 — Hợp đồng giao thức TCP và UDP phiên bản 2
 
-Giao thức v2 đã có runtime `SocialServer`, transport `SocialClient` và giao diện `SocialWindow`. MiniChat v1 được giữ riêng trong các class cũ; entry point/shaded JAR mặc định chạy v2. Client/server v2 phải nâng cùng nhau; envelope có protocolVersion sai nhận VERSION_UNSUPPORTED rồi đóng kết nối. Tình trạng kiểm thử và giới hạn triển khai nằm tại [implementation-status](implementation-status.md).
+Client và server dùng giao thức v2. Client gửi HELLO để thương lượng phiên bản. Nếu không hỗ trợ phiên bản yêu cầu, server trả VERSION_UNSUPPORTED và đóng kết nối.
 
 ## 1. TCP framing và envelope
 
@@ -179,7 +179,7 @@ Event: PROFILE_INVALIDATED, RELATION_CHANGED, POST_INVALIDATED, COMMENT_INVALIDA
 
 ## 6. Media upload/download trên cùng TCP
 
-Không dùng FILE_OFFER/ACCEPT của v1 cho storage v2. Upload lên server trước; khi gửi message/file, recipient thấy card và tự chọn download. Sự chấp nhận download là UI local, không quyết định message có lưu hay không.
+Client tải tệp lên server trước khi gửi tin đính kèm. Người nhận có thể tải xuống sau khi nhận tin.
 
 | Type | Input/result |
 |---|---|
