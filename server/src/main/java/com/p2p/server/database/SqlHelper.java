@@ -64,7 +64,7 @@ public final class SqlHelper {
         return ((Number) p.get(k)).longValue();
     }
 
-    public static long insert(Connection c, String sql, Object... args) throws Exception {
+    public static long  insert(Connection c, String sql, Object... args) throws Exception {
         try (PreparedStatement statement =
                 c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             bind(statement, args);

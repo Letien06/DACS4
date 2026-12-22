@@ -18,7 +18,7 @@ Tất cả checkbox dưới đây **chưa thực hiện trong đợt viết tài
 - [ ] **B08 — P0:** Database migrations + schema v2 mới + writer/read executors + transaction abstraction/FK/index. Đầu ra: fresh install/nâng version/rollback failure pass. QA-DATA01/02.
 - [ ] **B09 — P0:** Service/repository/handler interfaces, Policy skeleton, idempotency records và outbox dispatcher. Đầu ra: crash sau commit trước push không mất durable state; không network I/O trong transaction. QA-DATA03.
 
-Không thêm post/group trước khi B03–B09 đạt. Refactor từng phần; giữ v1 tag/snapshot để so sánh, không buộc runtime v2 giữ nickname JOIN.
+Không thêm group trước khi B03–B09 đạt. Refactor từng phần; giữ v1 tag/snapshot để so sánh, không buộc runtime v2 giữ nickname JOIN.
 
 ## 3. M2 — Tài khoản, hồ sơ và quan hệ
 
@@ -30,21 +30,17 @@ Không thêm post/group trước khi B03–B09 đạt. Refactor từng phần; g
 - [ ] **B15 — P0:** Block SET/list + hủy friend/pending atomic + policy hai chiều. BR-05; QA-PRIV01.
 - [ ] **B16 — P0:** Friends/search/profile/settings screens nối server, empty/error/refresh state. Đầu ra: A/B/C thao tác thật đúng hướng và retry. QA-UI02.
 
-## 4. M3 — Storage, nội dung và bảng tin
+## 4. M3 — Tệp và ảnh đại diện
 
-Media nền được làm trước ảnh post để không dựng card ảnh giả. B17–B21 là dependency dùng chung M3/M4.
+B17–B21 chuẩn bị dịch vụ lưu trữ cho avatar và tệp trong hội thoại.
 
 - [ ] **B17 — P0:** Storage root/path UUID/containment, quota reservation, media/bindings/transfer registry FSM. BR-10; QA-FILE01.
 - [ ] **B18 — P0:** Upload init/chunk/status/commit/cancel, cumulative durable offset, mandatory hash, magic bytes/dimensions; crash recovery READY. QA-FILE02/03.
 - [ ] **B19 — P0:** Download init/ACK/window/verified, ACL mỗi chunk/window, `.part`/checksum/rename client, queue ưu tiên control. QA-FILE04/05.
 - [ ] **B20 — P1:** Upload/download resume sau login, expiry/cleanup/orphan GC, server storage disk-full behavior. QA-FILE06/07.
 - [ ] **B21 — P0:** Avatar thumbnail/cache, AVATAR_SET binding/version; profile/block ACL. QA-SOC01/PRIV02.
-- [ ] **B22 — P0:** Post CREATE/GET/UPDATE/DELETE với privacy và expectedVersion, bind max4 ảnh, SQL policy trước LIMIT. BR-06; QA-POST01/02.
-- [ ] **B23 — P0:** Feed/profile timeline keyset cursor, filter friend/block/status; invalidation events không private payload. QA-POST03/PRIV02.
-- [ ] **B24 — P0:** Comment list/create/delete/tombstone + LIKE_SET unique/dedup notification. BR-07; QA-POST04.
-- [ ] **B25 — P0:** Feed/composer/detail/comment UI, upload trước publish, conflict/unavailable/scroll state. QA-UI03.
 
-M3 gate: A post FRIENDS, B friend thấy, C không thấy qua feed/detail/media; đổi ONLY_ME và block/unfriend thu hồi mọi lần đọc tiếp. Không chuyển mốc khi chỉ feed UI lọc đúng nhưng server GET/media vẫn hở.
+M3 đạt khi người nhận tải được tệp đúng mã kiểm tra và người ngoài hội thoại bị từ chối.
 
 ## 5. M4 — Chat riêng và notification bền vững
 
@@ -84,12 +80,11 @@ UDP discovery có thể làm song song sau B05/B06 để có minh chứng môn h
 ## 8. Phụ thuộc và chia việc nếu có nhóm
 
 ```text
-B03-B09 → B10-B16 → B22-B25 (post/feed)
-                  ↘ B26-B33 (chat/notification)
-B17-B21 ───────────→ cả post và chat
+B03-B09 → B10-B16 → B26-B33 (chat/notification)
+B17-B21 → ảnh đại diện và tệp chat
 B05-B06 → B34 → B35-B36
 B26-B31 → B37-B39 (group)
-B10-B11/B22-B24/B31 → B40-B41 (admin)
+B10-B11/B31 → B40-B41 (admin)
 Tất cả → B42-B47
 ```
 
@@ -114,7 +109,7 @@ Mỗi task phải có kiểm tra quyền âm tính và cleanup lỗi cần thi�
 ## 10. P2 để riêng sau nghiệm thu
 
 - [ ] Full-text content search với ACL/index.
-- [ ] Nhiều reaction, nested/sửa comment, sửa/thu hồi message với semantics rõ.
+- [ ] Xác định quy tắc sửa và thu hồi tin nhắn.
 - [ ] Offline drafts/lưu pending qua client restart được bảo vệ theo user.
 - [ ] Dark mode và tinh chỉnh chuyển cảnh.
 - [ ] Multi-session, PostgreSQL/multiple server, thoại/video, Internet/NAT deployment.

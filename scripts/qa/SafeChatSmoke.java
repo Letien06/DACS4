@@ -84,6 +84,8 @@ public final class SafeChatSmoke {
             SwingUtilities.invokeAndWait(()->{try{layout(window[0].getContentPane());JScrollPane scroll=(JScrollPane)get(get(window[0],"chatView"),"chatScroll");scroll.getVerticalScrollBar().setValue(scroll.getVerticalScrollBar().getMaximum());}catch(Exception e){throw new RuntimeException(e);}});
             Thread.sleep(100);
             SwingUtilities.invokeAndWait(()->{try{paint(window[0],qa.resolve("chat-warning.png"));}catch(Exception e){throw new RuntimeException(e);}});
+            verifyEmojiMessage(window[0], bob, cid, qa);
+            evidence.put("emojiMessage", true);
             verifyCallButton(window[0], alice, bob, number(a,"id","userId"), cid);
             evidence.put("tcpAuth",true);evidence.put("history",true);evidence.put("udpDiscovery",true);evidence.put("udpTyping",true);evidence.put("retryDeduplication",true);evidence.put("warningGate",true);evidence.put("callInviteFromSwing",true);evidence.put("swingPaint",List.of("login.png","chat-warning.png"));evidence.put("runAt",java.time.Instant.now().toString());
             Files.writeString(qa.resolve("evidence.json"),Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(evidence));System.out.println("PASS SafeChat packaged TCP/UDP, warning fixture, Swing paints and voice-call invitation");
@@ -99,6 +101,63 @@ public final class SafeChatSmoke {
             });
             if(ua!=null)ua.close();if(ub!=null)ub.close();if(alice!=null)alice.close();if(bob!=null)bob.close();server.close();serving.join(5000);check(!serving.isAlive(),"Clean server shutdown");
         }
+    }
+    static void verifyEmojiMessage(SocialWindow window, SocialClient bob, long cid, Path qa) throws Exception {
+        String emoji = "😊";
+        var received = new CompletableFuture<Void>();
+        bob.onEvent(event -> {
+            if ("MESSAGE_CREATED".equals(event.getType()) && emoji.equals(event.getPayload().get("content")))
+                received.complete(null);
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                var chat = window.chatView();
+                var input = (JTextArea) get(chat, "chatInput");
+                var menu = (JPopupMenu) call(chat, "createEmojiMenu", new Class<?>[]{JTextArea.class}, input);
+                button(menu, emoji).doClick(0);
+                check(emoji.equals(input.getText()), "Picker inserts the selected emoji");
+                checkEmojiFont(input, emoji);
+                button(window.getContentPane(), "Gửi").doClick(0);
+                checkEmojiFont(emojiText(chat.chatMessages(), emoji), emoji);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        received.get(5, TimeUnit.SECONDS);
+        var history = rows(request(bob, "MESSAGE_HISTORY", Map.of("conversationId", cid, "limit", 20)).get("items"));
+        check(history.stream().anyMatch(m -> emoji.equals(m.get("content"))), "Emoji in recipient history");
+        SwingUtilities.invokeAndWait(() -> window.conversations().refreshConversationRail());
+        await(() -> {
+            var ready = new AtomicReference<>(false);
+            try {
+                SwingUtilities.invokeAndWait(() -> ready.set(window.chat().pendingMessages().isEmpty()
+                        && emojiText(window.conversations().items(), emoji) != null));
+            } catch (Exception e) { throw new RuntimeException(e); }
+            return ready.get();
+        }, 5000);
+        SwingUtilities.invokeAndWait(() -> {
+            checkEmojiFont(emojiText(window.chatView().chatMessages(), emoji), emoji);
+            checkEmojiFont(emojiText(window.conversations().items(), emoji), emoji);
+            layout(window.getContentPane());
+            var bar = window.chatView().chatScroll().getVerticalScrollBar();
+            bar.setValue(bar.getMaximum());
+            try { paint(window, qa.resolve("emoji.png")); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+    }
+    static JComponent emojiText(Container parent, String emoji) {
+        for (var child : parent.getComponents()) {
+            if (child instanceof JTextArea area && emoji.equals(area.getText())) return area;
+            if (child instanceof JLabel label && emoji.equals(label.getText())) return label;
+            if (child instanceof Container nested) {
+                var found = emojiText(nested, emoji);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+    static void checkEmojiFont(JComponent component, String emoji) {
+        check(component != null, "Missing emoji component");
+        if (new Font(Font.SANS_SERIF, Font.PLAIN, 13).canDisplayUpTo(emoji) == -1)
+            check(component.getFont().canDisplayUpTo(emoji) == -1, "Emoji hidden by component font");
     }
     static void verifyCallButton(SocialWindow window, SocialClient alice, SocialClient bob, long aliceId, long conversation) throws Exception {
         var invitation = new CompletableFuture<Map<String,Object>>();

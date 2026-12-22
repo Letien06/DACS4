@@ -152,7 +152,7 @@ class ProtocolRuntimeTest {
     @Test void helloAuthVersionCorrelationAndDuplicateLogin()throws Exception {
         try(Client a=client();
         Client b=client()) {
-            error("UNAUTHENTICATED",a.attempt("FEED_GET",Map.of(),null));
+            error("UNAUTHENTICATED",a.attempt("CONVERSATION_LIST",Map.of(),null));
             a.hello();
             b.hello();
             a.register("alice");
@@ -184,8 +184,7 @@ class ProtocolRuntimeTest {
             Map<String,Object> relation=a.call("FRIEND_REQUEST",Map.of("targetUserId",bob));
             b.call("FRIEND_ACCEPT",Map.of("relationId",relation.get("relationId"),"expectedVersion",relation.get("version")));
             conversation=((Number)a.call("CONVERSATION_DIRECT_GET_OR_CREATE",Map.of("targetUserId",bob)).get("conversationId")).longValue();
-            Map<String,Object> post=a.call("POST_CREATE",Map.of("content","Friends only","visibility","FRIENDS","mediaIds",List.of()));
-            assertEquals("Friends only",b.call("POST_GET",Map.of("postId",post.get("postId"))).get("content"));
+            assertEquals(1, ((List<?>) b.call("RELATION_LIST",Map.of("kind","FRIENDS")).get("items")).size());
             b.close();
             long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
             while(server.authenticatedCount()!=1&&System.nanoTime()<end)Thread.sleep(10);

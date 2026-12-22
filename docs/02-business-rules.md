@@ -7,9 +7,9 @@
 | Tác nhân | Quyền |
 |---|---|
 | Chưa xác thực | Discovery, HELLO, đăng ký, đăng nhập; không đọc dữ liệu người dùng |
-| User ACTIVE | Hồ sơ, bạn bè, bài đăng và tương tác được policy cho phép; chat đúng quyền |
+| User ACTIVE | Xem và sửa hồ sơ, quản lý bạn bè, trò chuyện, gửi tệp và báo cáo người dùng theo quyền. |
 | User SUSPENDED | Không đăng nhập hoặc thao tác; phiên hiện có bị thu hồi |
-| ADMIN ACTIVE | Quyền user + xử lý report, ẩn bài/comment, khóa/mở tài khoản với audit |
+| ADMIN ACTIVE | Có quyền của người dùng, xử lý báo cáo và khóa hoặc mở lại tài khoản. |
 | Server operator | Cấu hình/chạy/backup server; không mặc nhiên là admin ứng dụng |
 
 - Actor lấy từ session TCP đã xác thực; không tin actorId/username/role do client khai báo.
@@ -61,7 +61,7 @@ Dùng một cặp chuẩn `(lowUserId, highUserId)` cho quan hệ, UNIQUE. Pendi
 
 `relationId` mới mỗi lần gửi lời mời sau terminal; không tái dùng ID lời mời cũ. Unique pair được quản lý bằng index trạng thái active hoặc bảng pair + request lịch sử như data model. Client cũ ACCEPT request đã cancel/reject nhận INVALID_STATE. Hai bên request đồng thời không tự kết bạn. Retry cùng idempotencyKey trả kết quả cũ; request mới có thể nhận ALREADY_FRIENDS.
 
-Accept và cancel đua nhau: chỉ một transition commit, transaction sau thấy trạng thái mới. Xóa bạn không xóa chat/lịch sử đã nhận, không tự xóa comments/likes trước đó.
+Accept và cancel đua nhau: chỉ một transition commit, transaction sau thấy trạng thái mới. Xóa bạn không xóa chat/lịch sử đã nhận.
 
 ## 5. Block — BR-05
 
@@ -69,41 +69,9 @@ Block có hướng A → B; tương tác giữa A/B bị cấm khi **một trong
 
 Trong một transaction: insert block nếu chưa có → kết thúc mọi pending → chuyển friendship ACCEPTED thành REMOVED → phát invalidation sau commit. Bỏ block chỉ xóa hướng của actor; nếu còn hướng ngược vẫn bị chặn. Unblock không tự khôi phục bạn bè.
 
-Sau block, hai bên không gửi lời mời, chat/file mới, like/comment lên nội dung nhau; không xem profile chi tiết, post PUBLIC/FRIENDS, avatar mới, presence hoặc typing của nhau. PUBLIC vẫn chịu block. Danh sách người bị mình chặn được hiển thị tối thiểu để unblock.
+Khi chặn, hai bên không thể gửi lời mời hoặc tin riêng mới. Máy chủ kiểm tra quyền xem hồ sơ, ảnh đại diện và trạng thái trực tuyến. Người chặn có thể xem danh sách chặn để bỏ chặn.
 
 **Ngoại lệ được chọn:** lịch sử chat riêng và attachment đã gắn trước block vẫn đọc/tải bởi hai thành viên cố định. Nội dung đã tải hoặc đã nhìn không thể thu hồi khỏi máy client. Block không tự đưa user ra khỏi nhóm chung; trong nhóm còn quyền có thể thấy message của nhau, phải ghi rõ ở UI.
-
-## 6. Bài đăng, feed, privacy — BR-06
-
-Post gồm text tối đa 5.000 ký tự, 0–4 ảnh READY do author sở hữu, mỗi ảnh ≤5 MiB. Cần text không rỗng hoặc ít nhất một ảnh. Mặc định FRIENDS để giảm chia sẻ ngoài ý muốn. Trạng thái ACTIVE/DELETED/HIDDEN; version tăng khi sửa/privacy/moderation.
-
-| Viewer | PUBLIC | FRIENDS | ONLY_ME |
-|---|---|---|---|
-| Author ACTIVE | Có | Có | Có |
-| Bạn hiện tại, không block | Có | Có | Không |
-| User khác ACTIVE, không block | Có | Không | Không |
-| Chưa auth hoặc có block | Không | Không | Không |
-
-Post DELETED/HIDDEN hoặc author SUSPENDED không xuất hiện trong feed/detail/interaction/media. Author có thể xem metadata moderation/lý do trong mục bài của tôi; không có đường tương tác lên bài hidden. Admin đọc nội dung được report bằng luồng xử lý có audit, không có quyền duyệt toàn bộ ONLY_ME/chat riêng.
-
-Hàm `canViewPost(viewer, post)` dùng chung cho feed, profile timeline, detail, comments, reaction count, search và media. Không lọc ở UI sau khi server đã trả nội dung.
-
-- Feed: bài của mình + PUBLIC hợp lệ của user khác + FRIENDS từ bạn hiện tại; loại blocked/hidden/deleted/suspended. Sắp xếp `(createdAt DESC, id DESC)`.
-- Cursor có query context/viewer và anchor thời gian/ID, limit 20/max50. Client refresh để thấy bài mới; không chèn hàng loạt event gây nhảy vị trí đang đọc.
-- Friendship xét **hiện tại**, không snapshot lúc đăng. Hủy bạn mất quyền FRIENDS ngay ở lần đọc kế tiếp.
-- Sửa/xóa chỉ author (moderation là API khác). Optimistic concurrency `expectedVersion`; client cũ gặp VERSION_CONFLICT cần tải lại.
-- Đổi privacy giữ like/comment trong DB nhưng mọi viewer mất quyền bị từ chối tiếp. Push invalidation tối thiểu, không push nội dung riêng tư cho watcher cũ.
-- Xóa bài soft-delete, không nhận tương tác mới; comment/reaction không hiển thị; media unreferenced được dọn theo retention.
-- Tìm toàn văn bài là P2; không được vô tình mở API tìm mọi bài không policy.
-
-## 7. Comment và like — BR-07
-
-- Bình luận phẳng ≤1.000 ký tự, không rỗng, chỉ vào post ACTIVE đang xem được, author/commenter không bị block với nhau. Thứ tự `(createdAt ASC,id ASC)`, phân trang.
-- Author comment được xóa của mình; author post được xóa comment trên post của mình; admin ẩn theo report. Bản bắt buộc không sửa comment, giảm xung đột; sửa comment là P2.
-- Nếu post vẫn xem được nhưng người viết comment bị viewer block, trả tombstone “Bình luận không hiển thị” không text/avatar. Count chỉ tính comment/reaction hợp lệ đối với viewer, tránh lộ identity bị block.
-- LIKE unique `(postId,userId)`; API `set liked=true/false`, không toggle. Retry không đảo trạng thái và không tạo notification lặp.
-- Author được self-like/comment nhưng không nhận notification của mình. Tương tác phải kiểm tra quyền lúc commit.
-- Like/comments cũ giữ trong DB khi unfriend; sau quyền bị thu hồi không trả text/user list cho viewer đó.
 
 ## 8. Chat riêng và lịch sử — BR-08
 
@@ -129,7 +97,7 @@ Conversation DIRECT có đúng hai member cố định và một cặp user uniq
 
 ## 10. Media và tệp — BR-10
 
-Phân biệt avatar, ảnh post, attachment chat. Mỗi media chỉ gắn một resource; không tái sử dụng media PRIVATE sang PUBLIC. Sao chép phải upload/create bản riêng theo quyền.
+Mỗi tệp có mục đích AVATAR hoặc CHAT_FILE và chỉ được gắn một lần. Máy chủ kiểm tra chủ sở hữu và trạng thái READY trước khi gắn.
 
 Luồng: INIT → UPLOADING → VERIFYING → READY → ATTACHED; khi bỏ reference cuối chuyển RETIRED, không quay lại READY và không bind lại. Các nhánh CANCELLED/FAILED/EXPIRED. READY chưa attach chỉ owner được truy cập. Client không gửi storage path; server cấp mediaId và lưu file tên UUID trong root riêng.
 
@@ -138,32 +106,32 @@ Luồng: INIT → UPLOADING → VERIFYING → READY → ATTACHED; khi bỏ refer
 - Quota mặc định 200 MiB/user, 2 upload hoạt động/user, 20 upload/server, 10 GiB storage server; reserve quota khi init, release terminal. Không tiếp tục mặc định relay 2 GiB.
 - Chunk decoded ≤48 KiB, exact offset, max byte theo offer; ACK chỉ offset đã ghi. Commit kiểm size/hash thực tế rồi atomic move cùng filesystem.
 - Upload mất mạng giữ `.part` tối đa 24 giờ; sau login lại owner gọi STATUS/RESUME lấy offset đã ghi, hash metadata phải khớp. Không tin offset client tự khai. READY chưa attach dọn sau 24 giờ.
-- Post media ACL theo post hiện tại; avatar theo profile/block; direct chat media theo member và quy tắc history; group media theo active membership + visibleFromSeq.
+- Quyền tải ảnh đại diện phụ thuộc hồ sơ và chặn hai chiều. Tệp trong hội thoại chỉ dành cho thành viên có quyền xem tin tương ứng.
 - Mỗi lần download và trước mỗi chunk/window kiểm quyền; thu hồi quyền giữa download dừng transfer. Byte đã đến client không thu hồi được.
 - Không có auto-download file chat. Hiển thị size/tên rồi user chọn nơi lưu, ghi `.part`, verify và rename, tránh overwrite.
 
 ## 11. Thông báo — BR-11
 
-Các nguồn: friend request/accept, comment/like, message mới, group invite, moderation. Persist trong transaction nguồn (hoặc durable outbox cùng transaction), push chỉ tăng tốc UI. Không tạo notification tự tương tác.
+Các nguồn: friend request/accept, message mới, group invite, moderation. Persist trong transaction nguồn (hoặc durable outbox cùng transaction), push chỉ tăng tốc UI. Không tạo notification tự tương tác.
 
-- Payload lưu actorId/resourceId/event type, hạn chế snapshot text. Read API kiểm quyền hiện tại và trả “Nội dung không còn khả dụng” nếu đã mất quyền; không để text cũ rò post ONLY_ME.
-- Source key UNIQUE theo recipient + event + resource/occurrence. Like notification tối đa một/actor/post/ngày, lần unlike/re-like không spam; comment theo commentId; chat unread có thể gộp theo conversation và cập nhật seq mới nhất.
+- API thông báo kiểm tra quyền hiện tại trước khi trả dữ liệu của người gửi và liên kết đến tài nguyên.
+- Mỗi cặp recipient_id và source_key là duy nhất. Khi có tin mới trong phòng, máy chủ cập nhật số thứ tự và trạng thái chưa đọc.
 - Đánh dấu read chỉ notification của actor; bulk read giới hạn đến cursor server được cấp, không mark notification đến sau thao tác.
 - Badge lấy từ DB; event mất hoặc trùng không làm counter drift. Friendship và block không được suy ra chỉ từ notification.
 
 ## 12. Report và admin — BR-12, P1
 
-- Report USER/POST/COMMENT, reason enum + mô tả ≤1.000; reporter phải đang có quyền xem target lúc gửi. Không report private message trong phạm vi này.
-- Lưu targetId + snapshot tối thiểu cần xử lý, reporter, thời điểm; snapshot nằm khu vực admin/report có audit, không feed.
+- Người dùng báo cáo tài khoản đang hoạt động qua REPORT_CREATE với targetType=USER, lý do hợp lệ và mô tả tối đa 1.000 ký tự.
+- Máy chủ lưu mã tài khoản, thông tin hồ sơ tại thời điểm báo cáo, người gửi và thời gian.
 - Mỗi reporter/target tối đa một report OPEN/IN_REVIEW. Report không tự ẩn/khóa; tránh vote số lượng làm quyết định.
-- Trạng thái OPEN → IN_REVIEW → RESOLVED/DISMISSED. Admin claim, nhập lý do, áp action HIDE_POST/HIDE_COMMENT/SUSPEND_USER hoặc NO_ACTION; transaction ghi audit và outcome.
-- Admin không sửa text của người khác, đọc mọi chat/ONLY_ME hoặc tự gán role qua UI. Chỉ nội dung được report và snapshot hợp lệ được xem trong chức năng này.
+- Trạng thái OPEN → IN_REVIEW → RESOLVED/DISMISSED. Admin claim, nhập lý do, áp action SUSPEND_USER hoặc NO_ACTION; transaction ghi audit và outcome.
+- Quản trị viên xem hồ sơ được báo cáo tại thời điểm gửi. Luồng xử lý không cấp quyền đọc tin nhắn riêng hoặc sửa nội dung của người khác.
 - Bootstrap admin bằng công cụ server local, password hash; không có tài khoản/password admin hardcode. Không ghi credential vào Git.
 - Suspension ngăn login/gửi mới/đọc nội dung của user đó trên mạng xã hội. Lịch sử direct đã lưu giữ cho bên còn lại; nhóm không nhận message mới từ suspended user. Group owner suspended phải được admin chuyển owner hoặc đóng nhóm bằng action có audit.
 
 ## 13. Thao tác sau thu hồi quyền và sự kiện
 
-Mọi event có eventId; event của aggregate có version/seq, lifecycle event SESSION_REVOKED/SERVER_STOPPING không cần revision. Event không phải bằng chứng quyền hiện tại. Đối với post/profile, server gửi invalidation ID tối thiểu, client refetch với ACL thay vì push text đến watcher cũ. Presence/typing chỉ fan-out đến người còn quyền.
+Mỗi sự kiện có eventId. Máy khách nhận PROFILE_INVALIDATED rồi yêu cầu hồ sơ với quyền hiện tại. Máy chủ kiểm tra quyền từng lần đọc.
 
 Direct message commit trước block/unfriend vẫn thuộc lịch sử và có thể giao sau đó; gửi commit sau phải bị từ chối. Group message chỉ giao đến active member có visibleFromSeq phù hợp ở dispatch. Admin lock/logout thu hồi connection trước các request kế tiếp.
 
@@ -175,7 +143,7 @@ Direct message commit trước block/unfriend vẫn thuộc lịch sử và có 
 | BR-T02 | Hai chiều friend request cùng lúc | Một pending, không tự accept |
 | BR-T03 | Cancel đua accept | Một transition cuối, không pending + friend song song |
 | BR-T04 | C biết ID bài/ảnh FRIENDS của A | Không đọc nếu C không là bạn |
-| BR-T05 | A đổi ONLY_ME khi B đang mở | B không refresh/comment/like/download tiếp |
+| BR-T05 | A chặn B khi B đang tải ảnh đại diện của A | Lần đọc kế tiếp bị từ chối |
 | BR-T06 | Unfriend/block khi chat | History cũ giữ; gửi mới bị từ chối |
 | BR-T07 | Message commit nhưng ACK mất | Retry một clientMessageId chỉ một row |
 | BR-T08 | B offline, server restart | B login thấy chat/notification/tệp đã commit |

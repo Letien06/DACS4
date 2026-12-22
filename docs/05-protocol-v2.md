@@ -44,10 +44,10 @@ Error:
 {
   "protocolVersion": 2,
   "kind": "RESPONSE",
-  "type": "POST_UPDATE",
+  "type": "PROFILE_UPDATE",
   "requestId": "uuid-attempt",
   "ok": false,
-  "error": {"code": "VERSION_CONFLICT", "message": "Bài viết đã thay đổi", "retryable": false},
+  "error": {"code": "VERSION_CONFLICT", "message": "Hồ sơ đã thay đổi", "retryable": false},
   "payload": {"currentVersion": 4}
 }
 ```
@@ -58,10 +58,10 @@ Event không hoàn tất pending request:
 {
   "protocolVersion": 2,
   "kind": "EVENT",
-  "type": "POST_INVALIDATED",
+  "type": "PROFILE_INVALIDATED",
   "eventId": "uuid-event",
   "serverTime": 1791331200000,
-  "payload": {"postId": 90, "version": 4}
+  "payload": {"userId": 90, "version": 4}
 }
 ```
 
@@ -102,16 +102,6 @@ Client pending request có deadline 10s thường/60s finalize. Timeout = kết 
 | FRIEND_REMOVE* | relationId | REMOVED nếu actor thuộc cặp |
 | BLOCK_SET* | targetUserId, blocked true/false | Trạng thái hướng của actor; không toggle |
 | BLOCK_LIST | cursor, limit | User tối thiểu do actor block |
-| POST_CREATE* | content, visibility, mediaIds[0..4] | postId/version, bind media READY |
-| POST_GET | postId | Post detail + permitted counts |
-| POST_UPDATE* | postId, content, visibility, expectedVersion | Version mới; bản bắt buộc không đổi ảnh sau create |
-| POST_DELETE* | postId, expectedVersion | Soft-delete; author |
-| FEED_GET | cursor, limit | Page policy trước LIMIT |
-| PROFILE_POSTS_GET | authorId, cursor, limit | Timeline với policy |
-| COMMENT_LIST | postId, cursor, limit | Page comment/tombstone |
-| COMMENT_CREATE* | postId, content | commentId; policy + notification |
-| COMMENT_DELETE* | commentId | Author comment/post; không edit |
-| LIKE_SET* | postId, liked true/false | liked/count theo viewer |
 | CONVERSATION_DIRECT_GET_OR_CREATE* | targetUserId | conversationId; friend/no block |
 | CONVERSATION_LIST | cursor, limit | Title/member summary/latestSeq/unread |
 | MESSAGE_SEND* | conversationId, clientMessageId, content, mediaId? | STORED + messageId/seq |
@@ -130,10 +120,10 @@ Client pending request có deadline 10s thường/60s finalize. Timeout = kết 
 | NOTIFICATION_READ* | notificationIds tối đa 50 | Chỉ của actor |
 | NOTIFICATION_READ_THROUGH* | throughCursor | Không mark notification tương lai |
 | NOTIFICATION_COUNT | rỗng | Unread authoritative |
-| REPORT_CREATE* | targetType, targetId, reason, description | reportId; quyền xem target |
+| REPORT_CREATE* | targetType=USER, targetId, reason, description | reportId của báo cáo tài khoản |
 | ADMIN_REPORT_LIST/GET | filter, cursor/reportId | ADMIN, snapshot có audit |
 | ADMIN_REPORT_CLAIM* | reportId, expectedVersion | IN_REVIEW + assignedAdmin |
-| ADMIN_REPORT_RESOLVE* | reportId, action, reason, expectedVersion | Outcome + audit + target state |
+| ADMIN_REPORT_RESOLVE* | reportId, action, reason, expectedVersion | SUSPEND_USER hoặc NO_ACTION, ghi nhật ký xử lý |
 | ADMIN_AUDIT_LIST/GET | cursor, limit, filter hoặc auditId | ADMIN-only, paged records không credential/chat text |
 | ADMIN_USER_UNSUSPEND* | targetUserId, reason | Audit; ADMIN |
 | ADMIN_GROUP_OWNER_TRANSFER/CLOSE* | conversationId, targetUserId?, expectedVersion, reason | Chỉ khi owner SUSPENDED; ADMIN, active member mới/audit |
@@ -142,15 +132,15 @@ Client pending request có deadline 10s thường/60s finalize. Timeout = kết 
 
 Media/transfer dùng catalog riêng ở phần 6. Runtime hiện có GROUP, admin, receipt và typing; HELLO khai báo capability tương ứng. Type ngoài catalog trả UNSUPPORTED_OPERATION. Việc một capability đã có source không thay thế bằng chứng kiểm thử nhiều máy hoặc checklist UI ở tài liệu [08](08-testing-release.md).
 
-Tên capabilities thống nhất: `auth`, `profiles`, `relations`, `posts`, `directChat`, `media`, `notifications`, `udpDiscovery`, `groups`, `receipts`, `udpTyping`, `moderation`, `transferResume`. Mỗi field boolean, true chỉ khi client/server hỗ trợ luồng tương ứng; bản hoàn chỉnh P0/P1 phải true toàn bộ. Presence snapshot lấy sau login/relation refresh; event delta không thay snapshot ban đầu.
+Tên capabilities thống nhất: `auth`, `profiles`, `relations`, `directChat`, `media`, `notifications`, `udpDiscovery`, `groups`, `receipts`, `udpTyping`, `moderation`, `transferResume`, `p2pCalls`. Mỗi field boolean, true chỉ khi client/server hỗ trợ luồng tương ứng; bản hoàn chỉnh P0/P1 phải true toàn bộ. Presence snapshot lấy sau login/relation refresh; event delta không thay snapshot ban đầu.
 
 ## 4. Pagination, version và error codes
 
 - Limit default20/max50; history max100. Cursor opaque do server encode/ký, gồm actor/query/filter + anchor `(createdAt,id)` hoặc seq; không chấp nhận cursor của user/query khác.
-- STATE_SYNC lần đầu bỏ cả cursor; mỗi collection có items/nextCursor/hasMore riêng, limit áp riêng từng collection. Có field includeConversations/includeNotifications để chỉ tải collection chưa xong. Sync lấy metadata mới hiện tại, không cam kết snapshot event lịch sử; đổi relationshipsVersion buộc refetch relation list theo trang, feed luôn refresh khi login.
-- `items,nextCursor,hasMore` thống nhất. Offset pagination không dùng cho feed/history động. Post createdAt không đổi khi edit.
+- STATE_SYNC lần đầu bỏ cả cursor; mỗi collection có items/nextCursor/hasMore riêng, limit áp riêng từng collection. Có field includeConversations/includeNotifications để chỉ tải collection chưa xong. Sync lấy metadata mới hiện tại, không cam kết snapshot event lịch sử; đổi relationshipsVersion buộc refetch relation list theo trang.
+- Các danh sách trả items, nextCursor và hasMore. Lịch sử trò chuyện sử dụng số thứ tự tin nhắn.
 - Conversation list mới nhất theo `(lastActivityAt DESC,id DESC)`; active conversation có thể dịch trang khi tin mới đến, client upsert/dedup conversationId và refresh đầu trang. Không hứa snapshot cố định cho danh sách hoạt động; message history dùng seq để không mất message.
-- POST_UPDATE/DELETE, profile, group owner/admin report nhận expectedVersion. VERSION_CONFLICT không auto-overwrite; user review state mới.
+- Profile, group owner/admin report nhận expectedVersion. VERSION_CONFLICT không auto-overwrite; user review state mới.
 - Error code: INVALID_REQUEST, UNAUTHENTICATED, INVALID_CREDENTIALS, ACCOUNT_SUSPENDED, ALREADY_SIGNED_IN, USERNAME_TAKEN, NOT_FOUND, ACTION_FORBIDDEN, INVALID_STATE, INCOMING_REQUEST_EXISTS, ALREADY_FRIENDS, FRIENDSHIP_REQUIRED, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, RATE_LIMITED, QUOTA_EXCEEDED, FILE_TOO_LARGE, HASH_MISMATCH, OFFSET_MISMATCH, TRANSFER_EXPIRED, VERSION_UNSUPPORTED, UNSUPPORTED_OPERATION, SERVER_BUSY, INTERNAL_ERROR.
 - RATE_LIMITED/SERVER_BUSY có retryAfterMs; OFFSET_MISMATCH có expectedOffset nhưng chỉ transfer owner được xem. Auth error không phân biệt username tồn tại. Không gửi SQL/path/stack trace.
 
@@ -175,7 +165,7 @@ sequenceDiagram
 
 Nếu B offline thì bỏ bước push; B lấy afterSeq sau login và ACK. Receipt tăng đơn điệu; sender không tự gọi nhận/đọc thay B. DIRECT hai member, GROUP cursor theo từng active member, summary `readByCount` không gọi “mọi người đã đọc” khi chỉ một người ACK.
 
-Event: PROFILE_INVALIDATED, RELATION_CHANGED, POST_INVALIDATED, COMMENT_INVALIDATED, LIKE_INVALIDATED, MESSAGE_CREATED, RECEIPT_UPDATED, CONVERSATION_INVALIDATED, GROUP_INVITE_CHANGED, NOTIFICATION_CHANGED, PRESENCE_CHANGED, SESSION_REVOKED, SERVER_STOPPING. Các invalidation không mang private content; MESSAGE_CREATED có message DTO cho đúng member. Lỗi push không tạo lỗi gửi lại sender sau khi đã STORED.
+Event: PROFILE_INVALIDATED, RELATION_CHANGED, MESSAGE_CREATED, RECEIPT_UPDATED, CONVERSATION_INVALIDATED, GROUP_INVITE_CHANGED, NOTIFICATION_CHANGED, PRESENCE_CHANGED, SESSION_REVOKED, SERVER_STOPPING. Các invalidation không mang private content; MESSAGE_CREATED có message DTO cho đúng member. Lỗi push không tạo lỗi gửi lại sender sau khi đã STORED.
 
 ## 6. Media upload/download trên cùng TCP
 
@@ -184,7 +174,7 @@ Client tải tệp lên server trước khi gửi tin đính kèm. Người nh�
 | Type | Input/result |
 |---|---|
 | MEDIA_THUMBNAIL_GET | mediaId → mediaId, mimeType="image/png", data Base64; cạnh dài nhất ≤256 px, không phóng to ảnh nhỏ; decoded PNG ≤300.000 byte; kiểm lại ACL trước trả, CHAT_FILE bị từ chối |
-| MEDIA_UPLOAD_INIT* | purpose AVATAR/POST_IMAGE/CHAT_FILE, fileName, size, mimeType, sha256 → mediaId, transferId, chunkBytes, window, expiresAt |
+| MEDIA_UPLOAD_INIT* | purpose AVATAR/CHAT_FILE, fileName, size, mimeType, sha256 → mediaId, transferId, chunkBytes, window, expiresAt |
 | MEDIA_UPLOAD_CHUNK | transferId, offset, data Base64 → cumulative acknowledgedOffset |
 | MEDIA_UPLOAD_STATUS | mediaId → state, transferId/offset nếu owner |
 | MEDIA_UPLOAD_RESUME* | mediaId, size, sha256 → transferId mới gắn session hiện tại, offset server |

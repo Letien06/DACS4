@@ -51,7 +51,7 @@ public final class EventController {
             app.calls().onSignal(p);
             return;
         }
-        if (Set.of("PROFILE_INVALIDATED", "RELATION_CHANGED", "POST_INVALIDATED", "CONVERSATION_INVALIDATED").contains(type)) {
+        if (Set.of("PROFILE_INVALIDATED", "RELATION_CHANGED", "CONVERSATION_INVALIDATED").contains(type)) {
             app.thumbnails().clear();
         }
         if ("PROFILE_INVALIDATED".equals(type) && num(p, "userId") == id(app.session().currentUser(), "user") && app.session().authenticated()) {
@@ -101,7 +101,7 @@ public final class EventController {
             app.conversations().scheduleRefresh();
             return;
         }
-        if (Set.of("RELATION_CHANGED", "POST_INVALIDATED", "COMMENT_INVALIDATED", "LIKE_INVALIDATED", "PROFILE_INVALIDATED", "CONVERSATION_INVALIDATED", "GROUP_INVITE_CHANGED", "PRESENCE_CHANGED", "NOTIFICATION_CHANGED").contains(type)) {
+        if (Set.of("RELATION_CHANGED", "PROFILE_INVALIDATED", "CONVERSATION_INVALIDATED", "GROUP_INVITE_CHANGED", "PRESENCE_CHANGED", "NOTIFICATION_CHANGED").contains(type)) {
             if ("chat".equals(app.view()) && ("RELATION_CHANGED".equals(type) || "CONVERSATION_INVALIDATED".equals(type))) {
                 long cid = app.chat().activeConversation();
                 app.chat().clearMessages();

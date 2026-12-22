@@ -39,16 +39,11 @@ Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ 
 | QA-SOC01 | Profile/search/version/avatar update | DTO không secret; filter block/suspend; stale version conflict |
 | QA-SOC02 | Request/accept/reject/cancel/remove sai hướng/self/trùng | Chỉ receiver accept; terminal request không hồi sinh |
 | QA-SOC03 | Hai chiều request, cancel vs accept, block vs accept | Một active pair/state; thứ tự commit giải thích được |
-| QA-PRIV01 | Block hai chiều/unblock, chat history ngoại lệ | Không friend/post/chat mới; history direct cũ giữ; không tự refriend |
-| QA-PRIV02 | PUBLIC/FRIENDS/ONLY_ME trên feed/detail/timeline/media/event/count | C biết ID vẫn không vượt quyền; revoke đang download dừng |
-| QA-POST01 | Text/image limits, empty, owner edit/delete, spoof author | Đúng author/READY media/purpose/count, transaction attach |
-| QA-POST02 | ExpectedVersion race, privacy đổi, soft delete/admin hide | Conflict không overwrite; mọi đường đọc/tương tác mất quyền |
-| QA-POST03 | Cursor nhiều trang khi insert/delete/edit/friend đổi | Không lặp item trong hướng tải cũ; quyền lọc trước limit; context cursor đúng |
-| QA-POST04 | Like set retry/unlike/self, comment delete quyền/tombstone | Không toggle/trùng notification; không lộ blocked commenter |
+| QA-PRIV01 | Block hai chiều/unblock, chat history ngoại lệ | Không friend/chat mới; history direct cũ giữ; không tự refriend |
 | QA-FILE01 | Traversal/reserved filename/symlink/path giả/quota/concurrency cap | Không ghi ngoài root, không ghi vượt reserve, không auto-execute |
 | QA-FILE02 | Chưa INIT, owner khác, skip/repeat/overlap/oversize chunk | Registry/offset đúng; không forward giả như v1 |
 | QA-FILE03 | Hash/size/magic ảnh sai, crash VERIFYING/move/READY | Không attach file lỗi, recovery nhất quán, hash thực tế |
-| QA-FILE04 | Download media của post/chat/group/READY owner; revoke giữa chừng | ACL theo resource/period, window bounded, FAILED event/cleanup, không treo progress |
+| QA-FILE04 | Download media của avatar/chat/group/READY owner; revoke giữa chừng | ACL theo resource/period, window bounded, FAILED event/cleanup, không treo progress |
 | QA-FILE05 | COMPLETE nhưng verify fail, trùng tên/file `.part` | Chỉ VERIFIED thành công; không overwrite; cleanup lỗi |
 | QA-FILE06 | Disconnect upload/download, login mới, STATUS/RESUME | Offset durable đúng, metadata/hash match, không double bytes |
 | QA-FILE07 | Disk full/expired/orphan/deleted binding/server cap | Không corruption/leak quota; GC không xóa còn reference |
@@ -57,8 +52,8 @@ Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ 
 | QA-CHAT03 | Commit xong mất ACK, retry key/clientMessageId khác payload | Một message; IDEMPOTENCY_CONFLICT nếu payload khác |
 | QA-CHAT04 | Recipient offline/slow, restart, history after/before/lookup | Giữ text/file/notification; sender không mất session vì push fail |
 | QA-CHAT05 | Delivered/read fake/seq cross-conversation/out-of-order | Chỉ recipient/member ACK; cursor monotonic và bounded |
-| QA-NOTI01 | Source retry/self/like spam/read own/through cursor | Đúng một/gộp theo rule, badge DB đúng, không mark tương lai |
-| QA-NOTI02 | Notification cũ của post privatized/deleted/block | Không preview/text rò, target unavailable |
+| QA-NOTI01 | Source retry/self/read own/through cursor | Đúng một/gộp theo rule, badge DB đúng, không mark tương lai |
+| QA-NOTI02 | Thông báo cũ sau khi chặn | Không để lộ thông tin tài khoản đã chặn |
 | QA-RES01 | EOF/mất mạng/network trở lại/heartbeat | Banner/disable/relogin/sync đúng, retry bounded, không lưu password |
 | QA-RES02 | Logout/close khi file/hash/request pending | Cleanup worker/future/keys/streams/cache, không update disposed UI |
 | QA-UDP01 | Broadcast/unicast discovery, nonce wrong/oversize/rate limit | OFFER đúng source/nonce/version, bounded không secret |
@@ -71,7 +66,7 @@ Chia unit/integration profile nếu cần để test nhanh; CI chạy cả bộ 
 | QA-GROUP03 | Block trong group, owner suspended/admin recovery | Ngoại lệ group rõ, admin action/audit đúng, không orphan owner |
 | QA-ADMIN01 | User giả ADMIN/report invalid target/duplicate/snapshot | Deny role giả, snapshot đủ nhưng không lộ ngoài admin |
 | QA-ADMIN02 | Claim/resolve race/hide/suspend/unsuspend/audit | Version đúng, target đổi + audit atomic; không đọc private chat toàn cục |
-| QA-UI01..07 | View auth/friends/feed/chat/notification/group/admin | Luồng phần 3 dưới đây, EDT responsive, error/empty/loading |
+| QA-UI01..07 | View auth/friends/chat/notification/group/admin | Luồng phần 3 dưới đây, EDT responsive, error/empty/loading |
 | QA-PERF01 | Load20/50 và dữ liệu seed | Số đo throughput/p95/heap/thread/queue; không claim khi chưa đo |
 | QA-PERF02 | Bulk 2×25MiB + chat, slow reader, leak repeated cycles | Không linear memory/file, control vẫn được phục vụ |
 | QA-OPS01 | Stop backup/restore DB+media inventory/hash | Restore riêng giữ tất cả quan hệ/data/ảnh/tệp |
@@ -86,7 +81,6 @@ P1-specific test (group/admin/receipt/resume/typing/ops tải) thực hiện ở
 
 - [ ] QA-UI01: connect/timeout/kết nối/đăng ký/login/password change; button không pending mãi.
 - [ ] QA-UI02: friend requests đúng hướng/block/unblock/profile stale/search empty.
-- [ ] QA-UI03: composer ảnh/privacy/feed pages/like/comment/edit conflict/unavailable khi quyền đổi.
 - [ ] QA-UI04: chat history scroll/pending unknown/retry stable/file progress+cancel/checksum/receiver offline.
 - [ ] QA-UI05: unread badge/refetch/read/noti target đã mất quyền, không hiện text cũ.
 - [ ] QA-UI06: group invite/owner transfer/leave/kick/rejoin/typing TTL/read summary.
@@ -97,14 +91,14 @@ P1-specific test (group/admin/receipt/resume/typing/ops tải) thực hiện ở
 
 ## 4. Mục tiêu tải có thể đo
 
-Ghi CPU/RAM/JDK/OS/network/DB size; đo trên cấu hình demo thật. `LoadRuntimeTest` tạo 20 tài khoản, 10.000 post, 50.000 message, chạy burst feed/history/chat/receipt, 2×25 MiB upload/download streaming cùng MESSAGE_SEND/PING control, cap 50 TCP socket, slow reader và shutdown. Nó ghi số đo tại `server/target/qa/performance.json`. Đây là localhost acceptance workload; chưa thay thế workload LAN kéo dài, workload chat đều đặn kéo dài hoặc 30 chu kỳ cleanup. Các mục tiêu dưới đây vẫn giữ nguyên:
+Ghi CPU/RAM/JDK/OS/network/DB size; đo trên cấu hình demo thật. `LoadRuntimeTest` tạo 20 tài khoản, 50.000 message, chạy burst conversation list/history/chat/receipt, 2×25 MiB upload/download streaming cùng MESSAGE_SEND/PING control, cap 50 TCP socket, slow reader và shutdown. Nó ghi số đo tại `server/target/qa/performance.json`. Đây là localhost acceptance workload; chưa thay thế workload LAN kéo dài, workload chat đều đặn kéo dài hoặc 30 chu kỳ cleanup. Các mục tiêu dưới đây vẫn giữ nguyên:
 
 | Workload | Target |
 |---|---|
-| 20 authenticated client, mỗi client 1 chat/10s, feed refresh30s | Chat STORED p95 ≤500ms LAN, feed page20 p95 ≤1s |
+| 20 máy khách cùng đăng nhập, tải danh sách hội thoại và gửi tin | Phân vị 95 của STORED ≤ 500 ms, danh sách 20 hội thoại ≤ 1 s |
 | 2 file25MiB song song + workload trên | Chat ACK p95 ≤1,5s, UI responsive, queue bounded |
 | 50 connection tổng (kể cả chưa auth), connection51 | Giới hạn enforce; idle timeout không giữ permit |
-| 10.000 posts/50.000 messages | Query dùng index, page bounded, không load toàn history |
+| 50.000 messages | Query dùng index, page bounded, không load toàn history |
 | 30 chu kỳ connect/login/logout/transfer cancel | Thread/heap/socket trở về nền sau cleanup, không tăng đơn điệu |
 | Server stop | Hết worker/socket trong ≤10s khi bình thường; lỗi timeout log rõ |
 
@@ -157,17 +151,17 @@ Crash drills tại: trước commit, sau commit trước push, sau ACK storage c
 
 ## 7. Kịch bản demo 10–15 phút
 
-Chuẩn bị A/B/C + ADMIN, một client Linux/VM và một Windows, seed PUBLIC/FRIENDS/ONLY_ME/file nhỏ; có backup release ổn định.
+Chuẩn bị A/B/C + ADMIN, một client Linux/VM và một Windows, seed tài khoản và tệp nhỏ; có backup release ổn định.
 
 1. Chạy server/dashboard/no-ui và clients; dùng UDP tìm server, chỉ TCP established sau server discovery. Capture discovery nonce/OFFER.
 2. Login A/B/C. A gửi friend request, B ACCEPT. C không friend.
-3. A post FRIENDS + ảnh; B thấy và like/comment; A notification, C không đọc bằng direct ID/media.
-4. A đổi ONLY_ME khi B đang mở, B refresh/comment/download nhận unavailable. A post PUBLIC khác để C xem bình thường.
+3. A đặt ảnh đại diện. B mở hồ sơ của A và kiểm tra ảnh thu nhỏ.
+4. A chặn B. B không tải được ảnh đại diện. A bỏ chặn và hai người kết bạn lại.
 5. A/B chat, bắt typing UDP/TTL, STORED/DELIVERED/READ. Mất một typing packet không mất message.
 6. B logout, A gửi text + file upload READY; restart server; B login lấy history/download và verify SHA-256.
 7. Mô phỏng A mất ACK sau commit, retry cùng clientMessageId; chỉ một message.
-8. A block B; lời mời/chat mới/post view bị chặn, history direct cũ còn. Nhóm P1 minh họa invite/owner/kick/visibleFromSeq ngắn.
-9. C report post được xem; ADMIN claim/hide hoặc suspend user demo; audit record/outcome tồn tại, không đọc private chat.
+8. A block B; lời mời/chat mới bị chặn, history direct cũ còn. Nhóm P1 minh họa invite/owner/kick/visibleFromSeq ngắn.
+9. C báo cáo tài khoản thử. ADMIN tiếp nhận, xử lý và kiểm tra nhật ký.
 10. Chặn UDP hoặc tắt discovery; nhập IP vẫn login/chat TCP. Kết bằng bảng test và giới hạn đã đo.
 
 Để chứng minh TCP length-prefix với TCP: test codec pre-encryption + log metadata frame size/type/requestId không chứa auth/private text; Wireshark thấy TCP frames, UDP thấy discovery/typing envelope. Không tắt TCP khi gửi password thật chỉ để xem plaintext capture.
@@ -176,7 +170,7 @@ Chuẩn bị A/B/C + ADMIN, một client Linux/VM và một Windows, seed PUBLIC
 
 - Bài toán/phạm vi/use cases/actors, BR privacy/friend/block và state diagrams.
 - Architecture/modules/thread/queues, TCP framing/TCP, UDP HMAC/TTL/fallback, ERD/schema/migration.
-- Sequence auth/post/send/offline/file, transaction/dedup và xử lý crash.
+- Sequence auth/profile/send/offline/file, transaction/dedup và xử lý crash.
 - Requirement BR-* → backlog B* → test QA-* → actual result/evidence.
 - Môi trường LAN/VM/OS/JDK, số đo tải, ảnh UI thật/capture log redacted, file release checksum.
 - README setup/demo, source + tests, backup/restore hướng dẫn, hạn chế và P2 ghi trung thực.

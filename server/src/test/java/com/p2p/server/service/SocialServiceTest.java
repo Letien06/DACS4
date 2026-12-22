@@ -49,14 +49,11 @@ class SocialServiceTest {
         call(a,"FRIEND_CANCEL",Map.of("relationId",r.get("id"),"expectedVersion",1));
         assertCode("VERSION_CONFLICT",()->call(b,"FRIEND_ACCEPT",Map.of("relationId",r.get("id"),"expectedVersion",1)));
     }
-    @Test void privacyRevokesMediaAndInteractions()throws Exception {
-        friends();
-        Map<String,Object> p=call(a,"POST_CREATE",Map.of("content","private","visibility","FRIENDS"));
-        long id=((Number)p.get("postId")).longValue();
-        call(b,"POST_GET",Map.of("postId",id));
-        assertCode("NOT_FOUND",()->call(c,"POST_GET",Map.of("postId",id)));
-        call(a,"POST_UPDATE",Map.of("postId",id,"content","private","visibility","ONLY_ME","expectedVersion",1));
-        assertCode("NOT_FOUND",()->call(b,"COMMENT_CREATE",Map.of("postId",id,"content","test")));
+    @Test void removedOperationsAreRejected() throws Exception {
+        for (String command : List.of("POST_CREATE","POST_GET","POST_UPDATE","POST_DELETE",
+                "FEED_GET","PROFILE_POSTS_GET","COMMENT_LIST","COMMENT_CREATE","COMMENT_DELETE","LIKE_SET")) {
+            assertCode("UNSUPPORTED_OPERATION", () -> call(a, command, Map.of()));
+        }
     }
     @Test void durableMessageDedupAndBlockHistory()throws Exception {
         friends();
@@ -75,9 +72,10 @@ class SocialServiceTest {
     }
     @Test void idempotencyPayloadConflictAndVersion()throws Exception {
         String key=UUID.randomUUID().toString();
-        Map<String,Object> p=Map.of("content","hello");
-        assertEquals(service.execute(a,"POST_CREATE",p,key),service.execute(a,"POST_CREATE",p,key));
-        assertCode("IDEMPOTENCY_CONFLICT",()->service.execute(a,"POST_CREATE",Map.of("content","changed"),key));
+        Map<String,Object> p = Map.of("targetUserId", b);
+        Object id = service.execute(a, "FRIEND_REQUEST", p, key).get("relationId");
+        assertEquals(id.toString(), service.execute(a, "FRIEND_REQUEST", p, key).get("relationId").toString());
+        assertCode("IDEMPOTENCY_CONFLICT", () -> service.execute(a,"FRIEND_REQUEST",Map.of("targetUserId",c),key));
     }
     @Test void groupPeriodDoesNotRestoreOldHistory()throws Exception {
         friends();
@@ -95,33 +93,34 @@ class SocialServiceTest {
         friends();
         String media=UUID.randomUUID().toString();
         db.write(conn-> {
-            SqlHelper.update(conn,"INSERT INTO media(id,owner_id,purpose,original_name,mime_type,declared_size,actual_size,sha256,storage_key,state,created_at,expires_at) VALUES(?,?,'POST_IMAGE','a.png','image/png',10,10,?,?,'READY',?,?)",media,a,"0".repeat(64),media,System.currentTimeMillis(),System.currentTimeMillis()+60000);return null;
+            SqlHelper.update(conn,"INSERT INTO media(id,owner_id,purpose,original_name,mime_type,declared_size,actual_size,sha256,storage_key,state,created_at,expires_at) VALUES(?,?,'CHAT_FILE','a.png','image/png',10,10,?,?,'READY',?,?)",media,a,"0".repeat(64),media,System.currentTimeMillis(),System.currentTimeMillis()+60000);return null;
         }
         );
-        Map<String,Object> post=call(a,"POST_CREATE",Map.of("content","","visibility","FRIENDS","mediaIds",List.of(media)));
+        Object conversation = call(a,"CONVERSATION_DIRECT_GET_OR_CREATE",Map.of("targetUserId",b)).get("conversationId");
+        call(a,"MESSAGE_SEND",Map.of("conversationId",conversation,"clientMessageId",UUID.randomUUID().toString(),"mediaId",media));
         assertTrue(service.canAccessMedia(b,media));
         assertFalse(service.canAccessMedia(c,media));
-        assertCode("INVALID_STATE",()->call(a,"POST_CREATE",Map.of("content","","mediaIds",List.of(media))));
-        assertEquals(1,db.<Integer>read(conn->SqlHelper.rows(conn,"SELECT id FROM posts").size()).intValue());
-        call(a,"POST_UPDATE",Map.of("postId",post.get("postId"),"content","","visibility","ONLY_ME","expectedVersion",1));
-        assertFalse(service.canAccessMedia(b,media));
+        assertCode("INVALID_STATE", () -> call(a,"MESSAGE_SEND",Map.of("conversationId",conversation,
+                "clientMessageId",UUID.randomUUID().toString(),"mediaId",media)));
+        assertEquals(1,db.<Integer>read(conn->SqlHelper.rows(conn,"SELECT id FROM messages").size()).intValue());
     }
     @Test void moderationAuditedAndSuspensionCheckedPerRequest()throws Exception {
         long admin=((Number)service.bootstrapAdmin("admin","Administrator","adminpassword123").get("id")).longValue();
         long report=((Number)call(a,"REPORT_CREATE",Map.of("targetType","USER","targetId",b,"reason","SPAM","description","Spam profile")).get("reportId")).longValue();
         call(admin,"ADMIN_REPORT_CLAIM",Map.of("reportId",report,"expectedVersion",1));
         call(admin,"ADMIN_REPORT_RESOLVE",Map.of("reportId",report,"expectedVersion",2,"action","SUSPEND_USER","reason","Reviewed spam"));
-        assertCode("ACCOUNT_SUSPENDED",()->call(b,"FEED_GET",Map.of()));
+        assertCode("ACCOUNT_SUSPENDED",()->call(b,"NOTIFICATION_COUNT",Map.of()));
         assertEquals(2,((List<?>)call(admin,"ADMIN_AUDIT_LIST",Map.of()).get("items")).size());
     }
     @Test void paginationCursorBoundToViewerAndScope()throws Exception {
-        for(int i=0;i<3;i++)call(a,"POST_CREATE",Map.of("content","post "+i,"visibility","PUBLIC"));
-        Map<String,Object> first=call(b,"FEED_GET",Map.of("limit",1));
+        register("alice2");
+        Map<String,Object> first=call(b,"USER_SEARCH",Map.of("query","alice","limit",1));
         Object cursor=first.get("nextCursor");
         assertNotNull(cursor);
-        Map<String,Object> second=call(b,"FEED_GET",Map.of("limit",1,"cursor",cursor));
+        Map<String,Object> second=call(b,"USER_SEARCH",Map.of("query","alice","limit",1,"cursor",cursor));
         assertNotEquals(((Map<?,?>)((List<?>)first.get("items")).get(0)).get("id"),((Map<?,?>)((List<?>)second.get("items")).get(0)).get("id"));
-        assertCode("INVALID_REQUEST",()->call(c,"FEED_GET",Map.of("limit",1,"cursor",cursor)));
+        assertCode("INVALID_REQUEST",()->call(c,"USER_SEARCH",Map.of("query","alice","limit",1,"cursor",cursor)));
+        assertCode("INVALID_REQUEST",()->call(b,"USER_SEARCH",Map.of("query","carol","limit",1,"cursor",cursor)));
     }
     @Test void receiptCursorDoesNotForgePeerRead()throws Exception {
         friends();
@@ -143,22 +142,12 @@ class SocialServiceTest {
         assertEquals(a,((Number)service.login(Map.of("username","alice","password","changedpassword123")).get("id")).longValue());
         assertTrue(service.pendingEvents(100).stream().anyMatch(e->e.get("type").equals("SESSION_REVOKED")));
     }
-    @Test void notificationReadDoesNotLeakRevokedPostOrDuplicateLike()throws Exception {
+    @Test void friendshipNotificationReadThrough() throws Exception {
         friends();
-        long post=((Number)call(a,"POST_CREATE",Map.of("content","friends","visibility","FRIENDS")).get("postId")).longValue();
-        call(b,"LIKE_SET",Map.of("postId",post,"liked",true));
-        call(b,"LIKE_SET",Map.of("postId",post,"liked",false));
-        call(b,"LIKE_SET",Map.of("postId",post,"liked",true));
-        assertEquals(2,((Number)call(a,"NOTIFICATION_COUNT",Map.of()).get("unreadCount")).intValue());
+        assertEquals(1,((Number)call(a,"NOTIFICATION_COUNT",Map.of()).get("unreadCount")).intValue());
         Map<String,Object> list=call(a,"NOTIFICATION_LIST",Map.of());
         call(a,"NOTIFICATION_READ_THROUGH",Map.of("throughCursor",list.get("throughCursor")));
         assertEquals(0,((Number)call(a,"NOTIFICATION_COUNT",Map.of()).get("unreadCount")).intValue());
-        String key=UUID.randomUUID().toString();
-        service.execute(b,"LIKE_SET",Map.of("postId",post,"liked",true),key);
-        call(a,"POST_UPDATE",Map.of("postId",post,"content","friends","visibility","ONLY_ME","expectedVersion",1));
-        Map<String,Object> replay=service.execute(b,"LIKE_SET",Map.of("postId",post,"liked",true),key);
-        assertTrue((Boolean)replay.get("resourceUnavailable"));
-        assertFalse(replay.containsKey("count"));
     }
     @Test void expiredInviteNotAcceptedOrShownPending()throws Exception {
         friends();
@@ -208,18 +197,11 @@ class SocialServiceTest {
             executor.shutdownNow();
         }
     }
-    @Test void hiddenPostAuthorSeesOnlyModerationMetadata()throws Exception {
-        long admin=((Number)service.bootstrapAdmin("admin","Administrator","adminpassword123").get("id")).longValue();
-        long post=((Number)call(a,"POST_CREATE",Map.of("content","reported body","visibility","PUBLIC")).get("postId")).longValue();
-        long report=((Number)call(b,"REPORT_CREATE",Map.of("targetType","POST","targetId",post,"reason","SPAM")).get("reportId")).longValue();
-        call(admin,"ADMIN_REPORT_CLAIM",Map.of("reportId",report,"expectedVersion",1));
-        call(admin,"ADMIN_REPORT_RESOLVE",Map.of("reportId",report,"expectedVersion",2,"action","HIDE_POST","reason","Spam verified"));
-        Map<String,Object> own=call(a,"POST_GET",Map.of("postId",post));
-        assertEquals("HIDDEN",own.get("status"));assertEquals("Spam verified",own.get("moderationReason"));assertFalse(own.containsKey("content"));assertFalse(own.containsKey("mediaIds"));
-        assertCode("NOT_FOUND",()->call(b,"POST_GET",Map.of("postId",post)));
-        assertCode("NOT_FOUND",()->call(a,"LIKE_SET",Map.of("postId",post,"liked",true)));
-        assertEquals(1,((List<?>)call(a,"PROFILE_POSTS_GET",Map.of("authorId",a)).get("items")).size());
-        assertTrue(((List<?>)call(a,"FEED_GET",Map.of()).get("items")).isEmpty());
+    @Test void reportsAreLimitedToUserAccounts() throws Exception {
+        for (String target : List.of("POST", "COMMENT", "OTHER"))
+            assertCode("INVALID_REQUEST", () -> call(a, "REPORT_CREATE",
+                    Map.of("targetType", target, "targetId", b, "reason", "SPAM")));
+        assertTrue(db.read(conn -> SqlHelper.rows(conn, "SELECT id FROM reports")).isEmpty());
     }
     interface Work {
         void run()throws Exception;

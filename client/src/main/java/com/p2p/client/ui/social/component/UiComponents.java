@@ -121,6 +121,7 @@ public final class UiComponents {
 
     public JTextArea readable(String value) {
         JTextArea a = text(value, Math.min(8, Math.max(1, value.length() / 70 + 1)));
+        a.setFont(Theme.messageFont(value, 13));
         a.setEditable(false);
         a.setOpaque(false);
         a.setBorder(null);

@@ -49,8 +49,7 @@ public final class ServiceContext {
             String media,
             String purpose,
             String column,
-            long target,
-            int slot)
+            long target)
             throws Exception {
         Map<String, Object> m = one(c, "SELECT * FROM media WHERE id=?", media);
         if (lng(m, "ownerId") != actor
@@ -64,10 +63,9 @@ public final class ServiceContext {
                     c, media, String.valueOf(m.get("mimeType")).startsWith("image/"));
         update(
                 c,
-                "INSERT INTO media_bindings(media_id," + column + ",slot,bound_at) VALUES(?,?,?,?)",
+                "INSERT INTO media_bindings(media_id," + column + ",bound_at) VALUES(?,?,?)",
                 media,
                 target,
-                slot,
                 now());
         update(c, "UPDATE media SET state='ATTACHED' WHERE id=?", media);
     }

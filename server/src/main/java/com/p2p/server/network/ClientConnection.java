@@ -28,7 +28,6 @@ public final class ClientConnection implements AutoCloseable {
     volatile boolean negotiated, draining;
     final AtomicBoolean dead = new AtomicBoolean(), revoked = new AtomicBoolean();
     final Set<String> transfers = ConcurrentHashMap.newKeySet();
-    final Set<Long> postWatches = ConcurrentHashMap.newKeySet();
     final ConcurrentMap<String, PumpWork> pumps = new ConcurrentHashMap<>();
     final ArrayDeque<byte[]> high = new ArrayDeque<>(), low = new ArrayDeque<>();
     int bytes;
@@ -188,10 +187,5 @@ public final class ClientConnection implements AutoCloseable {
 
     public void finishDownload(String id) {
         pumps.remove(id);
-    }
-
-    public void watchPost(long id) {
-        if (postWatches.size() >= 500) postWatches.clear();
-        postWatches.add(id);
     }
 }

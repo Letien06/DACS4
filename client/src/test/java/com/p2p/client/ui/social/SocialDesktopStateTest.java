@@ -79,9 +79,17 @@ class SocialDesktopStateTest {
         edt(()->{window.addNotify();window.validate();paint(output.resolve("auth-1120.png"));window.setSize(900,620);window.validate();paint(output.resolve("auth-900.png"));window.auth().showAuth(true);window.validate();paint(output.resolve("register-900.png"));window.setSize(1120,780);window.session().setCurrentUser(of("id",7,"displayName","Lê Cao Sơn Tiến","role","USER","avatarMediaId","avatar-fixture"));ThumbnailCache cache=window.thumbnails();cache.bind(transport.client);
             // Main chrome uses fixture data; thumbnail responses go through the real framed client.
             window.session().setAuthenticated(false);window.shell().showMain();JLabel status=window.shell().connection();status.setText("Kiểm tra bố cục · dữ liệu mẫu · chưa kết nối");JPanel content=window.ui().vertical();
-            Map<String,Object> post=of("postId",10,"authorId",7,"authorName","Lê Cao Sơn Tiến","authorAvatarMediaId","avatar-fixture","mediaIds",java.util.List.of("photo-fixture"),"content","<html>Đây là văn bản thuần, không được render HTML.\nCùng nhau học lập trình mạng! 👋\n"+"Dòng dài tiếng Việt để kiểm tra xuống dòng. ".repeat(9),"visibility","FRIENDS","createdAt",1791331200000L,"version",2,"likeCount",12,"commentCount",3);
-            JComponent card=window.posts().postCard(post);card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height));content.add(card);JPanel p=new JPanel(new BorderLayout());p.add(new JScrollPane(content));window.setView("feed",p,(Runnable)()->{});
-            window.validate();assertEquals("<html>Đây là văn bản thuần, không được render HTML.\nCùng nhau học lập trình mạng! 👋\n"+"Dòng dài tiếng Việt để kiểm tra xuống dòng. ".repeat(9),post.get("content"));return null;});
+            String bio = "<html>Đây là văn bản thuần, không được render HTML.\nCùng nhau học lập trình mạng! 👋\n"
+                    + "Dòng dài tiếng Việt để kiểm tra xuống dòng. ".repeat(9);
+            content.add(window.ui().avatar(of("displayName","Demo Bob","avatarMediaId","photo-fixture"),64));
+            JTextArea description = window.ui().readable(bio);
+            content.add(description);
+            JPanel p = new JPanel(new BorderLayout());
+            p.add(new JScrollPane(content));
+            window.setView("profile",p,()->{});
+            window.validate();
+            assertEquals(bio,description.getText());
+            return null;});
         BufferedImage fixture=new BufferedImage(256,160,BufferedImage.TYPE_INT_RGB);Graphics2D graphics=fixture.createGraphics();graphics.setPaint(new GradientPaint(0,0,new Color(72,82,205),256,160,new Color(20,184,166)));graphics.fillRect(0,0,256,160);graphics.setColor(Color.WHITE);graphics.drawString("Ảnh mẫu kiểm tra bố cục",28,80);graphics.dispose();java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(fixture,"png",png);Map<String,Object> response=of("mimeType","image/png","data",Base64.getEncoder().encodeToString(png.toByteArray()));
         for(int i=0;i<2;i++)transport.send(WireMessage.response(transport.take(),response));await(()->{try{return edt(()->((ThumbnailCache)window.thumbnails()).size()==2);}catch(Exception e){throw new RuntimeException(e);}});
         edt(()->{window.validate();paint(output.resolve("main-cards-1120.png"));window.setSize(900,620);window.validate();paint(output.resolve("main-cards-900.png"));return null;});

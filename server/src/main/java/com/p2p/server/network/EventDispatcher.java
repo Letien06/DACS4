@@ -43,10 +43,6 @@ final class EventDispatcher {
                 Set<Long> audience = new HashSet<>();
                 if (e.get("audience") instanceof List<?> ids)
                     for (Object id : ids) audience.add(((Number) id).longValue());
-                if (Set.of("POST_INVALIDATED", "COMMENT_INVALIDATED", "LIKE_INVALIDATED")
-                        .contains(type))
-                    for (ClientConnection c : users.values())
-                        if (c.postWatches.contains(resource)) audience.add(c.userId);
                 for (long actor : audience) {
                     ClientConnection c = users.get(actor);
                     if (c == null) continue;

@@ -87,7 +87,7 @@ public final class SocialDatabase implements AutoCloseable {
             statement.execute(statements[0]);
             try (ResultSet version = statement.executeQuery("SELECT version, checksum FROM schema_migrations")) {
                 if (version.next()) {
-                    if (version.getInt(1) != 1 || !checksum.equals(version.getString(2)) || version.next())
+                    if (version.getInt(1) != 2 || !checksum.equals(version.getString(2)) || version.next())
                         throw new SQLException("Unsupported or modified SafeChat MySQL schema");
                     return;
                 }
@@ -95,7 +95,7 @@ public final class SocialDatabase implements AutoCloseable {
             for (int i = 1; i < statements.length; i++) {
                 if (!statements[i].isBlank()) statement.execute(statements[i]);
             }
-            SqlHelper.update(conn, "INSERT INTO schema_migrations VALUES(1,?,?)", checksum, System.currentTimeMillis());
+            SqlHelper.update(conn, "INSERT INTO schema_migrations VALUES(2,?,?)", checksum, System.currentTimeMillis());
         }
     }
 
@@ -183,13 +183,6 @@ public final class SocialDatabase implements AutoCloseable {
  CREATE INDEX ix_relation_high ON relationships(high_user_id,status);
  CREATE TABLE blocks(blocker_id INTEGER REFERENCES users(id),blocked_id INTEGER REFERENCES users(id),created_at INTEGER NOT NULL,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id));
  CREATE INDEX ix_blocks_reverse ON blocks(blocked_id,blocker_id);
- CREATE TABLE posts(id INTEGER PRIMARY KEY,author_id INTEGER NOT NULL REFERENCES users(id),content TEXT NOT NULL,visibility TEXT NOT NULL CHECK(visibility IN('PUBLIC','FRIENDS','ONLY_ME')),status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','DELETED','HIDDEN')),version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER);
- CREATE INDEX ix_posts_feed ON posts(status,created_at DESC,id DESC);
- CREATE INDEX ix_posts_author ON posts(author_id,status,created_at DESC,id DESC);
- CREATE TABLE comments(id INTEGER PRIMARY KEY,post_id INTEGER NOT NULL REFERENCES posts(id),author_id INTEGER NOT NULL REFERENCES users(id),content TEXT NOT NULL CHECK(length(content)>0),status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','DELETED','HIDDEN')),created_at INTEGER NOT NULL,deleted_at INTEGER);
- CREATE INDEX ix_comments_post ON comments(post_id,created_at,id);
- CREATE TABLE post_likes(post_id INTEGER REFERENCES posts(id),user_id INTEGER REFERENCES users(id),created_at INTEGER NOT NULL,PRIMARY KEY(post_id,user_id));
- CREATE INDEX ix_likes_user ON post_likes(user_id,post_id);
  CREATE TABLE conversations(id INTEGER PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN('DIRECT','GROUP')),direct_low_id INTEGER REFERENCES users(id),direct_high_id INTEGER REFERENCES users(id),title TEXT,owner_id INTEGER REFERENCES users(id),status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','CLOSED')),last_seq INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,last_activity_at INTEGER NOT NULL,version INTEGER NOT NULL DEFAULT 1,CHECK((kind='DIRECT' AND direct_low_id IS NOT NULL AND direct_high_id IS NOT NULL AND direct_low_id<direct_high_id AND owner_id IS NULL AND title IS NULL) OR(kind='GROUP' AND direct_low_id IS NULL AND direct_high_id IS NULL AND owner_id IS NOT NULL AND title IS NOT NULL)));
  CREATE INDEX ix_conversations_activity ON conversations(status,last_activity_at DESC,id DESC);
  CREATE UNIQUE INDEX uq_direct_pair ON conversations(direct_low_id,direct_high_id) WHERE kind='DIRECT';
@@ -200,18 +193,17 @@ public final class SocialDatabase implements AutoCloseable {
  CREATE TABLE group_invites(id INTEGER PRIMARY KEY,conversation_id INTEGER REFERENCES conversations(id),inviter_id INTEGER REFERENCES users(id),invitee_id INTEGER REFERENCES users(id),status TEXT NOT NULL CHECK(status IN('PENDING','ACCEPTED','REJECTED','CANCELLED','EXPIRED')),expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL);
  CREATE UNIQUE INDEX uq_pending_invite ON group_invites(conversation_id,invitee_id) WHERE status='PENDING';
  CREATE TABLE messages(id INTEGER PRIMARY KEY,conversation_id INTEGER REFERENCES conversations(id),conversation_seq INTEGER NOT NULL,sender_id INTEGER REFERENCES users(id),client_message_id TEXT NOT NULL,payload_hash TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('TEXT','FILE')),content TEXT NOT NULL,created_at INTEGER NOT NULL,UNIQUE(conversation_id,conversation_seq),UNIQUE(sender_id,client_message_id));
- CREATE TABLE media(id TEXT PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),purpose TEXT NOT NULL CHECK(purpose IN('AVATAR','POST_IMAGE','CHAT_FILE')),original_name TEXT NOT NULL,mime_type TEXT NOT NULL,declared_size INTEGER NOT NULL CHECK(declared_size>0),actual_size INTEGER,sha256 TEXT NOT NULL,storage_key TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN('UPLOADING','VERIFYING','READY','ATTACHED','RETIRED','CANCELLED','FAILED','EXPIRED')),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,retired_at INTEGER,CHECK(state NOT IN('READY','ATTACHED') OR (actual_size IS NOT NULL AND actual_size=declared_size AND length(sha256)=64)));
+ CREATE TABLE media(id TEXT PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),purpose TEXT NOT NULL CHECK(purpose IN('AVATAR','CHAT_FILE')),original_name TEXT NOT NULL,mime_type TEXT NOT NULL,declared_size INTEGER NOT NULL CHECK(declared_size>0),actual_size INTEGER,sha256 TEXT NOT NULL,storage_key TEXT NOT NULL UNIQUE,state TEXT NOT NULL CHECK(state IN('UPLOADING','VERIFYING','READY','ATTACHED','RETIRED','CANCELLED','FAILED','EXPIRED')),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,retired_at INTEGER,CHECK(state NOT IN('READY','ATTACHED') OR (actual_size IS NOT NULL AND actual_size=declared_size AND length(sha256)=64)));
  CREATE INDEX ix_media_owner ON media(owner_id,state);
  CREATE INDEX ix_media_expiry ON media(state,expires_at);
- CREATE TABLE media_bindings(media_id TEXT PRIMARY KEY REFERENCES media(id),avatar_user_id INTEGER REFERENCES profiles(user_id),post_id INTEGER REFERENCES posts(id),message_id INTEGER REFERENCES messages(id),slot INTEGER NOT NULL DEFAULT 0 CHECK(slot BETWEEN 0 AND 3),bound_at INTEGER NOT NULL,CHECK((avatar_user_id IS NOT NULL)+(post_id IS NOT NULL)+(message_id IS NOT NULL)=1));
+ CREATE TABLE media_bindings(media_id TEXT PRIMARY KEY REFERENCES media(id),avatar_user_id INTEGER REFERENCES profiles(user_id),message_id INTEGER REFERENCES messages(id),bound_at INTEGER NOT NULL,CHECK((avatar_user_id IS NOT NULL)+(message_id IS NOT NULL)=1));
  CREATE UNIQUE INDEX uq_avatar_binding ON media_bindings(avatar_user_id) WHERE avatar_user_id IS NOT NULL;
  CREATE UNIQUE INDEX uq_message_attachment ON media_bindings(message_id) WHERE message_id IS NOT NULL;
- CREATE UNIQUE INDEX uq_post_image_slot ON media_bindings(post_id,slot) WHERE post_id IS NOT NULL;
  CREATE TABLE file_transfers(id TEXT PRIMARY KEY,media_id TEXT REFERENCES media(id),user_id INTEGER REFERENCES users(id),direction TEXT NOT NULL CHECK(direction IN('UPLOAD','DOWNLOAD')),state TEXT NOT NULL CHECK(state IN('ACTIVE','UPLOADING','DOWNLOADING','VERIFYING','READY','REPLACED','COMPLETE','COMPLETED','VERIFIED','CANCELLED','FAILED','EXPIRED')),acknowledged_offset INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged_offset>=0),failure_code TEXT,session_id TEXT,expires_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
  CREATE INDEX ix_transfer_expiry ON file_transfers(state,expires_at);
- CREATE TABLE notifications(id INTEGER PRIMARY KEY,recipient_id INTEGER REFERENCES users(id),actor_id INTEGER REFERENCES users(id),type TEXT NOT NULL,source_key TEXT NOT NULL,post_id INTEGER REFERENCES posts(id),comment_id INTEGER REFERENCES comments(id),relation_id INTEGER REFERENCES relationships(id),conversation_id INTEGER REFERENCES conversations(id),group_invite_id INTEGER REFERENCES group_invites(id),target_user_id INTEGER REFERENCES users(id),report_id INTEGER REFERENCES reports(id),latest_seq INTEGER,is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN(0,1)),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(recipient_id,source_key));
+ CREATE TABLE notifications(id INTEGER PRIMARY KEY,recipient_id INTEGER REFERENCES users(id),actor_id INTEGER REFERENCES users(id),type TEXT NOT NULL,source_key TEXT NOT NULL,relation_id INTEGER REFERENCES relationships(id),conversation_id INTEGER REFERENCES conversations(id),group_invite_id INTEGER REFERENCES group_invites(id),target_user_id INTEGER REFERENCES users(id),report_id INTEGER REFERENCES reports(id),latest_seq INTEGER,is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN(0,1)),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(recipient_id,source_key));
  CREATE INDEX ix_notifications_recipient ON notifications(recipient_id,is_read,created_at DESC,id DESC);
- CREATE TABLE reports(id INTEGER PRIMARY KEY,reporter_id INTEGER REFERENCES users(id),target_type TEXT NOT NULL CHECK(target_type IN('USER','POST','COMMENT')),target_id INTEGER NOT NULL,reason TEXT NOT NULL,description TEXT NOT NULL,snapshot_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN('OPEN','IN_REVIEW','RESOLVED','DISMISSED')),version INTEGER NOT NULL DEFAULT 1,assigned_admin_id INTEGER REFERENCES users(id),resolution TEXT,created_at INTEGER NOT NULL,resolved_at INTEGER);
+ CREATE TABLE reports(id INTEGER PRIMARY KEY,reporter_id INTEGER REFERENCES users(id),target_type TEXT NOT NULL CHECK(target_type='USER'),target_id INTEGER NOT NULL,reason TEXT NOT NULL,description TEXT NOT NULL,snapshot_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN('OPEN','IN_REVIEW','RESOLVED','DISMISSED')),version INTEGER NOT NULL DEFAULT 1,assigned_admin_id INTEGER REFERENCES users(id),resolution TEXT,created_at INTEGER NOT NULL,resolved_at INTEGER);
  CREATE UNIQUE INDEX uq_active_report ON reports(reporter_id,target_type,target_id) WHERE status IN('OPEN','IN_REVIEW');
  CREATE INDEX ix_reports_queue ON reports(status,created_at DESC,id DESC);
  CREATE TABLE audit_logs(id INTEGER PRIMARY KEY,admin_id INTEGER REFERENCES users(id),report_id INTEGER REFERENCES reports(id),action TEXT NOT NULL,target_type TEXT,target_id INTEGER,reason TEXT NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at INTEGER NOT NULL);

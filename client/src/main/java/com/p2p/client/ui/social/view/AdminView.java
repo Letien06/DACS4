@@ -111,7 +111,7 @@ public final class AdminView {
             JPanel p = app.ui().vertical();
             p.add(app.ui().label(str(r, "targetType") + " #" + num(r, "targetId") + " · " + str(r, "status"), true));
             p.add(app.ui().scroll(app.ui().readable(recordText(data))));
-            JComboBox<String> action = new JComboBox<>(new String[]{"NO_ACTION", "HIDE_POST", "HIDE_COMMENT", "SUSPEND_USER"});
+            JComboBox<String> action = new JComboBox<>(new String[]{"NO_ACTION", "SUSPEND_USER"});
             JTextArea reason = app.ui().text("", 3);
             app.ui().addField(p, "Hành động xử lý", action);
             app.ui().addField(p, "Lý do quyết định", app.ui().scroll(reason));

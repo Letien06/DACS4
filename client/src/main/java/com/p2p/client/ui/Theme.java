@@ -83,7 +83,7 @@ public final class Theme {
     public static final int RADIUS_SM = 6, RADIUS_MD = 8, RADIUS_LG = 12;
     public static final int CONTROL_HEIGHT = 36;
     public static final int SIDEBAR_WIDTH = 232;
-    /** Maximum readable width of list/column content (feeds, cards). */
+    /** Maximum readable width of lists and cards. */
     public static final int COLUMN_WIDTH = 760;
 
     // ---- Typography ----------------------------------------------------------------------------------
@@ -143,9 +143,14 @@ public final class Theme {
         return new Font(FONT_FAMILY, style, Math.round(size));
     }
 
-    /** Composite font that provides seamless Windows fallback for Unicode emojis and Vietnamese text. */
+    /** Swing's logical font can mix Vietnamese text and platform emoji glyphs. */
     public static Font messageFont(int style, float size) {
         return new Font(Font.SANS_SERIF, style, Math.round(size));
+    }
+
+    public static Font messageFont(String text, float size) {
+        Font body = font(Font.PLAIN, size);
+        return body.canDisplayUpTo(text) == -1 ? body : messageFont(Font.PLAIN, size);
     }
 
     public static Font heroFont(float size) {

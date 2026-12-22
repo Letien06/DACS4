@@ -29,7 +29,7 @@ class LoadRuntimeTest {
         ExecutorService acceptor=Executors.newSingleThreadExecutor(),work=Executors.newFixedThreadPool(20);
         List<ProtocolRuntimeTest.Client> clients=new ArrayList<>();
         List<ProtocolRuntimeTest.Client> idle=new ArrayList<>();
-        ConcurrentLinkedQueue<Long> normal=new ConcurrentLinkedQueue<>(),duringBulk=new ConcurrentLinkedQueue<>(),feedSamples=new ConcurrentLinkedQueue<>(),chatSamples=new ConcurrentLinkedQueue<>(),bulkChatSamples=new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Long> normal=new ConcurrentLinkedQueue<>(),duringBulk=new ConcurrentLinkedQueue<>(),conversationSamples=new ConcurrentLinkedQueue<>(),chatSamples=new ConcurrentLinkedQueue<>(),bulkChatSamples=new ConcurrentLinkedQueue<>();
         Map<String,Object> metrics=new LinkedHashMap<>();
         metrics.put("runAt",java.time.Instant.now().toString());
         metrics.put("javaVersion",System.getProperty("java.version"));
@@ -74,7 +74,7 @@ class LoadRuntimeTest {
                     try {
                         ProtocolRuntimeTest.Client c=clients.get(index);
                         long conversation=index/2+1;
-                        feedSamples.add(timed(normal,()->c.call("FEED_GET",Map.of("limit",20))));
+                        conversationSamples.add(timed(normal,()->c.call("CONVERSATION_LIST",Map.of("limit",20))));
                         timed(normal,()->c.call("MESSAGE_HISTORY",Map.of("conversationId",conversation,"beforeSeq",5001,"limit",100)));
                         chatSamples.add(timed(normal,()->c.call("MESSAGE_SEND",Map.of("conversationId",conversation,"clientMessageId",UUID.randomUUID().toString(),"content","load burst "+index))));
                         List<?> messages=(List<?>)c.call("MESSAGE_HISTORY",Map.of("conversationId",conversation,"afterSeq",5000,"limit",10)).get("items");
@@ -94,7 +94,7 @@ class LoadRuntimeTest {
             }
             for(Future<?> future:requests)future.get(30,TimeUnit.SECONDS);
             assertTrue(p95(chatSamples)<=500,"Chat STORED p95 exceeded 500 ms: "+p95(chatSamples));
-            assertTrue(p95(feedSamples)<=1000,"Feed p95 exceeded 1000 ms: "+p95(feedSamples));
+            assertTrue(p95(conversationSamples)<=1000,"Conversation list p95 exceeded 1000 ms: "+p95(conversationSamples));
             Path source=dir.resolve("large-source.bin");
             long size=25L*1024*1024;
             String hash=generate(source,size);
@@ -178,13 +178,12 @@ class LoadRuntimeTest {
             metrics.put("slowReaderEventsProduced",5000);
             slowDropped=!activeUser(server,1);
             assertTrue(slowDropped,"Slow reader was not disconnected; observedFrames="+maximumQueuedFrames+", dispatched="+metrics.get("slowReaderEventsDispatched"));
-            metrics.put("fixturePosts",10000);
             metrics.put("fixtureMessages",50000);
             metrics.put("authenticatedClients",20);
             metrics.put("connectionCap",50);
             metrics.put("normalControlSamples",normal.size());
             metrics.put("normalControlP95Ms",p95(normal));
-            metrics.put("feedP95Ms",p95(feedSamples));
+            metrics.put("conversationListP95Ms",p95(conversationSamples));
             metrics.put("chatStoredP95Ms",p95(chatSamples));
             metrics.put("chatStoredDuringTransfersP95Ms",p95(bulkChatSamples));
             metrics.put("duringTransfersControlSamples",duringBulk.size());
@@ -213,7 +212,7 @@ class LoadRuntimeTest {
                 metrics.put("threadsBeforePeerClose",serverThreadsBeforePeerClose);
                 metrics.put("shutdownClean",workStopped&&acceptorStopped&&serverThreadsBeforePeerClose.isEmpty());
                 metrics.put("normalControlP95Ms",p95(normal));
-                metrics.put("feedP95Ms",p95(feedSamples));
+                metrics.put("conversationListP95Ms",p95(conversationSamples));
                 metrics.put("chatStoredP95Ms",p95(chatSamples));
                 metrics.put("chatStoredDuringTransfersP95Ms",p95(bulkChatSamples));
                 metrics.put("duringTransfersControlP95Ms",p95(duringBulk));
@@ -358,17 +357,6 @@ class LoadRuntimeTest {
                 relation.executeBatch();
                 conversation.executeBatch();
                 member.executeBatch();
-            }
-            try(PreparedStatement post=c.prepareStatement("INSERT INTO posts(author_id,content,visibility,created_at,updated_at) VALUES(?,?,?,?,?)")) {
-                for(int i=0;i<10000;i++) {
-                    post.setInt(1,i%20+1);
-                    post.setString(2,"Fixture post "+i);
-                    post.setString(3,i%10==0?"ONLY_ME":i%5==0?"FRIENDS":"PUBLIC");
-                    post.setLong(4,now-i);
-                    post.setLong(5,now-i);
-                    post.addBatch();
-                }
-                post.executeBatch();
             }
             try(PreparedStatement message=c.prepareStatement("INSERT INTO messages(conversation_id,conversation_seq,sender_id,client_message_id,payload_hash,kind,content,created_at) VALUES(?,?,?,?,?,'TEXT',?,?)")) {
                 for(int pair=1;pair<=10;pair++)for(int seq=1;seq<=5000;seq++) {

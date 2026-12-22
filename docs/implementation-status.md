@@ -4,11 +4,13 @@
 
 Máy chủ dùng MySQL InnoDB và Connector/J, cổng cơ sở dữ liệu cục bộ 3316. Máy khách Swing dùng TCP/UDP. Xem README.md để chạy, sao lưu và phục hồi.
 
-Ngày 21/12/2026, cả 100 bài kiểm thử Maven đều đạt trên Windows với Java 17, gồm 3 bài ở common, 21 ở client và 76 ở server. Hai bài chạy JAR với MySQL tạm cũng đạt. Các tình huống kiểm duyệt ảnh dùng kết quả mô phỏng và trường hợp thiếu khóa API.
+Ngày 22/12/2026, Maven chạy trên Windows với Java 17 và MySQL tạm. Cả 100 bài kiểm thử đều đạt, gồm 3 bài ở common, 21 ở client và 76 ở server. Hai lượt chạy JAR xác nhận cảnh báo ảnh mô phỏng, hành vi khi thiếu khóa API, kết nối TCP/UDP, giao diện Swing và lời mời gọi thoại.
 
-Với 20 máy khách đã đăng nhập, 50.000 tin nhắn và 10.000 bài viết, phân vị 95 của thời gian nhận phản hồi STORED là 265,9 ms. Trong lúc truyền tệp, chỉ số này là 365,8 ms. Đây là số đo cục bộ của một lượt chạy. Tệp `server/target/qa/performance.json` lưu kết quả của lượt kiểm thử tải gần nhất.
+Với 20 máy khách và 50.000 tin nhắn, phân vị 95 của thời gian nhận phản hồi STORED là 163,3 ms ở lượt thường và 121,6 ms ở lượt truyền tệp. Xem `server/target/qa/performance.json`. Các số liệu thuộc lần thử cục bộ này.
 
 ## Mốc triển khai cũ trên SQLite
+
+> Các phần bên dưới lưu bằng chứng lịch sử của phiên bản trước. Phạm vi hiện tại được mô tả ở trên và trong [đặc tả giao thức](05-protocol-v2.md).
 
 
 Cập nhật ngày 08/10/2026. Đây là bản triển khai trong working tree trên baseline Git `cf36ff6`, không phải một release commit đã được gắn tag. Các tài liệu 01–07 ban đầu mô tả thiết kế; source và các kết quả dưới đây xác định phần đã làm. Checkbox trong backlog không tự trở thành bằng chứng nghiệm thu.

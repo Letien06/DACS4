@@ -44,7 +44,6 @@ client/src/main/java/com/p2p/client/ui/social/
     SettingsView.java
     NotificationsView.java
     AdminView.java
-    PostView.java
   controller/
     SessionController.java
     MessageController.java
@@ -106,7 +105,7 @@ Luồng request: frame decode → envelope/version/schema validation → session
 
 - TCP connect/read/write, upload/download/hash/thumbnail chạy nền. Không ghi socket, đọc disk hay query mạng trên Swing EDT.
 - Reader dispatch response tới CompletableFuture theo requestId; event tới service/state, rồi mới invokeLater cập nhật view.
-- File chunk tới TransferService trực tiếp, không đưa Base64 của mọi chunk vào event queue EDT. Progress throttle khoảng 100–200 ms; chỉ UI model nhỏ được post lên EDT.
+- File chunk tới TransferService trực tiếp, không đưa Base64 của mọi chunk vào event queue EDT. Progress throttle khoảng 100–200 ms; chỉ UI model nhỏ được chuyển lên EDT.
 - Client outbound queue hữu hạn tương tự server; khi mất kết nối vô hiệu hóa mutation, giữ pending ID trong RAM để tra lại sau login. Không tự gửi lại mutation với ID mới.
 - Khi kết nối lại, client tạo kết nối mới và đồng bộ trạng thái phiên.
 
@@ -127,9 +126,9 @@ Xem server/src/main/resources/mysql/schema.sql để kiểm tra mô hình thực
 Mutation commit gồm business row + outbox row. Dispatcher đọc outbox sau commit, enqueue cho session còn quyền; khi không có session vẫn giữ dữ liệu message/notification để client lấy sau. Outbox là bảo vệ crash giữa commit và push, không cam kết exactly-once delivery.
 
 - Event có eventId, aggregateId, revision/seq. Client dedup theo ID/revision.
-- Các event post/profile dùng invalidation, client fetch lại bằng quyền hiện tại. Không lưu text riêng tư dài trong outbox rồi phát khi quyền đã đổi.
+- Các event profile dùng invalidation, client fetch lại bằng quyền hiện tại. Không lưu text riêng tư dài trong outbox rồi phát khi quyền đã đổi.
 - Outbox audience lấy từ ID và policy tại dispatch. Event của direct message đã commit trước block vẫn hợp lệ lịch sử; group kiểm active membership/visibleFromSeq.
-- Sau login: lấy profile, relationships, conversation list + latestSeq/unread, notification cursor; với conversation đang mở lấy message afterSeq; refresh feed. `STATE_SYNC` trả metadata giới hạn và phân trang, không dump cả DB.
+- Sau login: lấy profile, relationships, conversation list + latestSeq/unread, notification cursor; với conversation đang mở lấy message afterSeq. `STATE_SYNC` trả metadata giới hạn và phân trang, không dump cả DB.
 - Không cần journal mọi realtime event vĩnh viễn; sync từ DB là nguồn sự thật. Outbox đã xử lý dọn sau 7 ngày; client quá lâu không dùng event cursor như bảo đảm đầy đủ.
 
 ## 6. Lifecycle, timeout, shutdown
@@ -146,7 +145,7 @@ Mutation commit gồm business row + outbox row. Dispatcher đọc outbox sau co
 - Password hash PBKDF2WithHmacSHA256, salt SecureRandom ít nhất 16 byte, output 32 byte, mặc định 600.000 iteration; lưu algorithm/iterations/salt/hash, benchmark login để điều chỉnh có căn cứ. Constant-time compare; rehash khi nâng tham số.
 - Client request userId chỉ target; actor từ session. Mỗi request check ACTIVE/auth_version. UDP key per-session cấp qua TCP, revoke theo logout/lock.
 - Typed DTO, Jackson không bật polymorphic default typing; giới hạn payload, collection, string, decode depth. Prepared statements; sort field whitelist; LIKE xử lý wildcard có chủ đích.
-- Rate-limit: login 5 lần/phút/IP+username, friend request 20/giờ/user, post 10/phút, message 60/phút, comment 30/phút, report 10/giờ. Các ngưỡng có config và test; trả RATE_LIMITED + retryAfterMs.
+- Rate-limit: login 5 lần/phút/IP+username, friend request 20/giờ/user, message 60/phút, report 10/giờ. Các ngưỡng có config và test; trả RATE_LIMITED + retryAfterMs.
 - Không log password/hash/session key/UDP secret, raw message riêng hoặc full auth JSON. Log requestId, actorId, type, duration, outcome, byte count; dữ liệu nhạy cảm mask.
 - Kho media ngoài classpath, không mở folder public. Đường dẫn do UUID server tạo; resolve-normalize containment và không đi qua symlink/reparse point ngoài root.
 

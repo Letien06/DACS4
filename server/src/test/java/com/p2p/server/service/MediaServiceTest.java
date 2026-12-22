@@ -71,12 +71,21 @@ class MediaServiceTest {
   call(bob,"MEDIA_DOWNLOAD_ACK",Map.of("transferId",transfer,"throughOffset",MediaService.CHUNK_BYTES*4));List<Map<String,Object>> second=media.downloadWindow(bob,transfer);assertEquals(2,second.size());ByteArrayOutputStream received=new ByteArrayOutputStream();for(Map<String,Object> c:first)received.write(Base64.getDecoder().decode((String)c.get("data")));for(Map<String,Object> c:second)received.write(Base64.getDecoder().decode((String)c.get("data")));assertArrayEquals(bytes,received.toByteArray());
   call(bob,"MEDIA_DOWNLOAD_ACK",Map.of("transferId",transfer,"throughOffset",bytes.length));assertFalse(media.completion(bob,transfer).isEmpty());code("HASH_MISMATCH",()->call(bob,"MEDIA_DOWNLOAD_VERIFIED",Map.of("transferId",transfer,"actualSize",bytes.length,"actualSha256","0".repeat(64))));assertEquals("VERIFIED",call(bob,"MEDIA_DOWNLOAD_VERIFIED",Map.of("transferId",transfer,"actualSize",bytes.length,"actualSha256",hash(bytes))).get("state"));
  }
- @Test void imagePolicyIsRecheckedAfterVisibilityChanges()throws Exception{
-  byte[] bytes=png();Map<String,Object> t=upload(alice,bytes,"POST_IMAGE","image/png");String id=(String)t.get("mediaId");code("NOT_FOUND",()->call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)));Map<String,Object> post=app(alice,"POST_CREATE",Map.of("content","image","visibility","PUBLIC","mediaIds",List.of(id)));String transfer=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");app(alice,"POST_UPDATE",Map.of("postId",post.get("postId"),"content","private image","visibility","ONLY_ME","expectedVersion",1));assertFalse(social.canAccessMedia(bob,id));code("NOT_FOUND",()->media.downloadWindow(bob,transfer));code("INVALID_STATE",()->call(alice,"MEDIA_UPLOAD_CANCEL",Map.of("mediaId",id)));
+ @Test void avatarDownloadChecksAccessAfterBlock() throws Exception {
+  String id = (String) upload(alice,png(),"AVATAR","image/png").get("mediaId");
+  code("NOT_FOUND", () -> call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)));
+  app(alice,"AVATAR_SET",Map.of("mediaId",id,"expectedVersion",1));
+  String transfer = (String) call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");
+  app(alice,"BLOCK_SET",Map.of("targetUserId",bob,"blocked",true));
+  assertFalse(social.canAccessMedia(bob,id));
+  code("NOT_FOUND", () -> media.downloadWindow(bob,transfer));
+  code("INVALID_STATE", () -> call(alice,"MEDIA_UPLOAD_CANCEL",Map.of("mediaId",id)));
  }
  @Test void imagesMustMatchContentAndAttachmentOwner()throws Exception{
-  byte[] bad="this is not an image".getBytes(StandardCharsets.UTF_8);Map<String,Object> t=init(alice,bad,"POST_IMAGE","image/png");chunk(alice,(String)t.get("transferId"),0,bad);code("INVALID_REQUEST",()->call(alice,"MEDIA_UPLOAD_COMMIT",Map.of("transferId",t.get("transferId"))));
-  Map<String,Object> good=upload(alice,png(),"POST_IMAGE","image/png");code("INVALID_STATE",()->app(bob,"POST_CREATE",Map.of("content","forged image","visibility","PUBLIC","mediaIds",List.of(good.get("mediaId")))));assertEquals("READY",call(alice,"MEDIA_UPLOAD_STATUS",Map.of("mediaId",good.get("mediaId"))).get("state"));
+  byte[] bad="this is not an image".getBytes(StandardCharsets.UTF_8);Map<String,Object> t=init(alice,bad,"AVATAR","image/png");chunk(alice,(String)t.get("transferId"),0,bad);code("INVALID_REQUEST",()->call(alice,"MEDIA_UPLOAD_COMMIT",Map.of("transferId",t.get("transferId"))));
+  Map<String,Object> good = upload(alice,png(),"AVATAR","image/png");
+  code("INVALID_STATE", () -> app(bob,"AVATAR_SET",Map.of("mediaId",good.get("mediaId"),"expectedVersion",1)));
+  assertEquals("READY",call(alice,"MEDIA_UPLOAD_STATUS",Map.of("mediaId",good.get("mediaId"))).get("state"));
  }
  @Test void interruptedFinalizeRecoversOnlyMatchingObjects()throws Exception{
   byte[] bytes=new byte[]{1,2,3};Map<String,Object> good=init(alice,bytes,"CHAT_FILE","application/octet-stream"),bad=init(bob,bytes,"CHAT_FILE","application/octet-stream");chunk(alice,(String)good.get("transferId"),0,bytes);chunk(bob,(String)bad.get("transferId"),0,bytes);
@@ -114,10 +123,12 @@ class MediaServiceTest {
   assertEquals(0L,db.<Long>read(c->SqlHelper.lng(SqlHelper.one(c,"SELECT acknowledged_offset FROM file_transfers WHERE id=?",init.get("transferId")),"acknowledgedOffset")).longValue());
  }
  @Test void thumbnailHasBoundedDimensionsChecksumAndCurrentAcl()throws Exception{
-  ByteArrayOutputStream out=new ByteArrayOutputStream();BufferedImage source=new BufferedImage(800,400,BufferedImage.TYPE_INT_RGB);ImageIO.write(source,"png",out);String id=(String)upload(alice,out.toByteArray(),"POST_IMAGE","image/png").get("mediaId");
-  code("NOT_FOUND",()->call(bob,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id)));Map<String,Object> post=app(alice,"POST_CREATE",Map.of("content","thumbnail","visibility","PUBLIC","mediaIds",List.of(id)));
+  ByteArrayOutputStream out=new ByteArrayOutputStream();BufferedImage source=new BufferedImage(800,400,BufferedImage.TYPE_INT_RGB);ImageIO.write(source,"png",out);String id=(String)upload(alice,out.toByteArray(),"AVATAR","image/png").get("mediaId");
+  code("NOT_FOUND",()->call(bob,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id)));
+  app(alice,"AVATAR_SET",Map.of("mediaId",id,"expectedVersion",1));
   Map<String,Object> thumbnail=call(bob,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id));byte[] bytes=Base64.getDecoder().decode((String)thumbnail.get("data"));assertEquals(hash(bytes),thumbnail.get("sha256"));assertEquals(bytes.length,((Number)thumbnail.get("size")).intValue());assertTrue(bytes.length<=300000);BufferedImage small=ImageIO.read(new ByteArrayInputStream(bytes));assertEquals(256,small.getWidth());assertEquals(128,small.getHeight());
-  app(alice,"POST_UPDATE",Map.of("postId",post.get("postId"),"content","private","visibility","ONLY_ME","expectedVersion",1));code("NOT_FOUND",()->call(bob,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id)));
+  app(alice,"BLOCK_SET",Map.of("targetUserId",bob,"blocked",true));
+  code("NOT_FOUND",()->call(bob,"MEDIA_THUMBNAIL_GET",Map.of("mediaId",id)));
  }
  @Test void duplicateAcknowledgmentDoesNotRenewDeadlineOrReopenWindow()throws Exception{
   String id=attachedChat(new byte[MediaService.CHUNK_BYTES*5]);String transfer=(String)call(bob,"MEDIA_DOWNLOAD_INIT",Map.of("mediaId",id)).get("transferId");media.downloadWindow(bob,transfer);

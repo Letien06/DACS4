@@ -240,7 +240,7 @@ public final class ChatView implements MessageController.Output {
         chatInput = new JTextArea("", 3, 35);
         chatInput.setLineWrap(true);
         chatInput.setWrapStyleWord(true);
-        chatInput.setFont(Theme.font(Font.PLAIN, 13));
+        chatInput.setFont(Theme.messageFont(Font.PLAIN, 13));
         chatInput.setBackground(Theme.SURFACE);
         chatInput.setForeground(Theme.TEXT);
         chatInput.setCaretColor(Theme.TEXT);
@@ -348,6 +348,11 @@ public final class ChatView implements MessageController.Output {
     }
 
     private void showEmojiMenu(Component invoker, JTextArea target) {
+        JPopupMenu menu = createEmojiMenu(target);
+        menu.show(invoker, 0, -menu.getPreferredSize().height - 5);
+    }
+
+    private JPopupMenu createEmojiMenu(JTextArea target) {
         JPopupMenu menu = new JPopupMenu();
         menu.setBackground(Theme.SURFACE);
         menu.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1));
@@ -370,7 +375,7 @@ public final class ChatView implements MessageController.Output {
             grid.add(b);
         }
         menu.add(grid);
-        menu.show(invoker, 0, -grid.getPreferredSize().height - 5);
+        return menu;
     }
 
     void openDirect(long target) {

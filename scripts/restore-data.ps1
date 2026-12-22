@@ -22,8 +22,8 @@ try {
         (Get-Content -LiteralPath "$localDir/client.local") -replace '^user=.*$',"user=$user" -replace '^password=.*$',"password=$secret" -replace '^database=.*$',"database=$schema" | Set-Content -LiteralPath $defaults -Encoding ASCII
         $proc = Start-Process -FilePath "$mysqlBin/mysql.exe" -ArgumentList @("--defaults-file=""$defaults""",'--binary-mode=1','--local-infile=0') -RedirectStandardInput "$source/safechat.sql" -Wait -WindowStyle Hidden -PassThru
         if ($proc.ExitCode -ne 0) { throw 'SQL import failed.' }
-        $count = & "$mysqlBin/mysql.exe" "--defaults-file=$defaults" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()"
-        if ($LASTEXITCODE -ne 0 -or $count -ne '21') { throw 'Incomplete SafeChat schema.' }
+        $shape = & "$mysqlBin/mysql.exe" "--defaults-file=$defaults" -N -B -e "SELECT CONCAT(version, '/', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE())) FROM schema_migrations"
+        if ($LASTEXITCODE -ne 0 -or @($shape).Count -ne 1 -or $shape -notin @('1/21','2/18')) { throw 'Incomplete SafeChat schema.' }
     } finally {
         if (Test-Path -LiteralPath $defaults) { Remove-Item -LiteralPath $defaults }
         Invoke-RestoreAdmin "DROP USER '$user'@'localhost'"

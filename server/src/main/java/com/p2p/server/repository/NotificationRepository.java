@@ -39,10 +39,6 @@ public final class NotificationRepository {
                 + "AND id<? ORDER BY id DESC";
     }
 
-    public static Map<String, Object> comment(Connection c, Object commentId) throws Exception {
-        return one(c, "SELECT * FROM comments WHERE id=? AND status='ACTIVE'", commentId);
-    }
-
     public static Map<String, Object> report(Connection c, Object reportId) throws Exception {
         return one(c, "SELECT resolution,description FROM reports WHERE id=?", reportId);
     }
@@ -76,8 +72,6 @@ public final class NotificationRepository {
             throws SQLException {
         if (!Set.of(
                         "conversation_id",
-                        "post_id",
-                        "comment_id",
                         "relation_id",
                         "group_invite_id",
                         "report_id",

@@ -16,6 +16,16 @@ Script dùng các JAR đã đóng gói; không cần Maven để chạy. Cổng 
 
 ## MySQL và Workbench
 
+SafeChat dùng lược đồ MySQL phiên bản 2 với 17 bảng nghiệp vụ và bảng `schema_migrations`. Máy mới được khởi tạo khi chạy server. Nếu nâng cấp bản MySQL v1, dừng server và chạy từ thư mục dự án bằng PowerShell. Dùng một thư mục sao lưu mới cho mỗi lần nâng cấp.
+
+```powershell
+.\scripts\backup-data.ps1 -Destination ..\backups\safechat-before-v2
+.\scripts\upgrade-mysql-v2.ps1 -Backup ..\backups\safechat-before-v2
+```
+
+Script kiểm tra bản sao lưu, phiên bản và các bảng sắp bỏ. Nếu còn dữ liệu ở các bảng này, script dừng trước khi thay đổi. Sau khi nâng cấp, dùng JAR đã biên dịch từ cùng phiên bản mã nguồn. Không chạy lại JAR cũ trên cơ sở dữ liệu v2.
+
+
 Máy chủ SafeChat lưu dữ liệu bằng MySQL InnoDB, dùng Connector/J qua JDBC. Máy khách vẫn kết nối với SafeChat qua TCP/UDP. Chỉ máy chạy server cần MySQL Server. MySQL Workbench dùng để quản trị và xem dữ liệu.
 
 - Lần đầu, chạy `.\scripts\start-mysql.ps1` từ thư mục sản phẩm. Script tìm bộ cài ở Program Files\MySQL hoặc dùng đường dẫn thư mục bin trong biến `SAFECHAT_MYSQL_BIN`. Script khởi tạo máy chủ riêng ở địa chỉ loopback, không thay đổi dịch vụ MySQL sẵn có. Sau khi khởi động lại máy, mở demo hoặc chạy lại script trước khi dùng Workbench.
@@ -83,6 +93,8 @@ Mở `server/src/main/java/com/p2p/server/`. Điểm vào của JAR là `ServerM
 Với `MESSAGE_SEND`, `RequestRouter` lấy ID người gửi từ phiên đã xác thực. `MessageController` kiểm tra giới hạn gửi. `SocialService.execute()` kiểm tra khóa chống lặp rồi gọi `dispatch()` để chuyển lệnh đến `MessageService`. Các repository dùng chung kết nối JDBC do `database/SocialDatabase` cấp cho giao dịch. Số thứ tự trong phòng, nội dung, thông báo, sự kiện và kết quả chống lặp được lưu hoặc hoàn tác cùng nhau. Sau khi giao dịch thành công, máy gửi nhận phản hồi `STORED` và `EventDispatcher` phát sự kiện `MESSAGE_CREATED` cho các thành viên trực tuyến.
 
 Các công cụ sao lưu, chuyển dữ liệu và tạo dữ liệu minh họa nằm trong `ops/`.
+
+Máy khách mở hồ sơ qua `PROFILE_GET`. Khi báo cáo vi phạm, `REPORT_CREATE` chỉ nhận `targetType=USER`. Quản trị viên tiếp nhận, xem xét và chọn `SUSPEND_USER` hoặc `NO_ACTION`. Dữ liệu ảnh đại diện và tệp chat dùng hai mục đích riêng `AVATAR` và `CHAT_FILE`.
 
 ## Build và kiểm thử
 

@@ -64,44 +64,6 @@ CREATE TABLE IF NOT EXISTS blocks (
     FOREIGN KEY (blocked_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE IF NOT EXISTS posts (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    author_id BIGINT NOT NULL,
-    content LONGTEXT NOT NULL,
-    visibility VARCHAR(16) NOT NULL CHECK(visibility IN('PUBLIC','FRIENDS','ONLY_ME')),
-    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','DELETED','HIDDEN')),
-    version BIGINT NOT NULL DEFAULT 1,
-    created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL,
-    deleted_at BIGINT,
-    INDEX ix_posts_feed (status,created_at DESC,id DESC),
-    INDEX ix_posts_author (author_id,status,created_at DESC,id DESC),
-    FOREIGN KEY (author_id) REFERENCES users(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
-CREATE TABLE IF NOT EXISTS comments (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    post_id BIGINT NOT NULL,
-    author_id BIGINT NOT NULL,
-    content LONGTEXT NOT NULL CHECK(length(content)>0),
-    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','DELETED','HIDDEN')),
-    created_at BIGINT NOT NULL,
-    deleted_at BIGINT,
-    INDEX ix_comments_post (post_id,created_at,id),
-    FOREIGN KEY (post_id) REFERENCES posts(id),
-    FOREIGN KEY (author_id) REFERENCES users(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
-CREATE TABLE IF NOT EXISTS post_likes (
-    post_id BIGINT,
-    user_id BIGINT,
-    created_at BIGINT NOT NULL,
-    PRIMARY KEY(post_id,user_id),
-    INDEX ix_likes_user (user_id,post_id),
-    FOREIGN KEY (post_id) REFERENCES posts(id),
-    FOREIGN KEY (user_id) REFERENCES users(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
 CREATE TABLE IF NOT EXISTS conversations (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     kind VARCHAR(24) NOT NULL CHECK(kind IN('DIRECT','GROUP')),
@@ -173,7 +135,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS media (
     id VARCHAR(64) PRIMARY KEY,
     owner_id BIGINT NOT NULL,
-    purpose VARCHAR(32) NOT NULL CHECK(purpose IN('AVATAR','POST_IMAGE','CHAT_FILE')),
+    purpose VARCHAR(32) NOT NULL CHECK(purpose IN('AVATAR','CHAT_FILE')),
     original_name LONGTEXT NOT NULL,
     mime_type LONGTEXT NOT NULL,
     declared_size BIGINT NOT NULL CHECK(declared_size>0),
@@ -193,17 +155,13 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE TABLE IF NOT EXISTS media_bindings (
     media_id VARCHAR(64) PRIMARY KEY,
     avatar_user_id BIGINT,
-    post_id BIGINT,
     message_id BIGINT,
-    slot BIGINT NOT NULL DEFAULT 0 CHECK(slot BETWEEN 0 AND 3),
     bound_at BIGINT NOT NULL,
-    CHECK((avatar_user_id IS NOT NULL)+(post_id IS NOT NULL)+(message_id IS NOT NULL)=1),
+    CHECK((avatar_user_id IS NOT NULL)+(message_id IS NOT NULL)=1),
     UNIQUE INDEX uq_avatar_binding (avatar_user_id),
     UNIQUE INDEX uq_message_attachment (message_id),
-    UNIQUE INDEX uq_post_image_slot (post_id,slot),
     FOREIGN KEY (media_id) REFERENCES media(id),
     FOREIGN KEY (avatar_user_id) REFERENCES profiles(user_id),
-    FOREIGN KEY (post_id) REFERENCES posts(id),
     FOREIGN KEY (message_id) REFERENCES messages(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
@@ -226,7 +184,7 @@ CREATE TABLE IF NOT EXISTS file_transfers (
 CREATE TABLE IF NOT EXISTS reports (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     reporter_id BIGINT,
-    target_type VARCHAR(32) NOT NULL CHECK(target_type IN('USER','POST','COMMENT')),
+    target_type VARCHAR(32) NOT NULL CHECK(target_type='USER'),
     target_id BIGINT NOT NULL,
     reason LONGTEXT NOT NULL,
     description LONGTEXT NOT NULL,
@@ -249,8 +207,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     actor_id BIGINT,
     type VARCHAR(64) NOT NULL,
     source_key VARCHAR(255) NOT NULL,
-    post_id BIGINT,
-    comment_id BIGINT,
     relation_id BIGINT,
     conversation_id BIGINT,
     group_invite_id BIGINT,
@@ -264,8 +220,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     INDEX ix_notifications_recipient (recipient_id,is_read,created_at DESC,id DESC),
     FOREIGN KEY (recipient_id) REFERENCES users(id),
     FOREIGN KEY (actor_id) REFERENCES users(id),
-    FOREIGN KEY (post_id) REFERENCES posts(id),
-    FOREIGN KEY (comment_id) REFERENCES comments(id),
     FOREIGN KEY (relation_id) REFERENCES relationships(id),
     FOREIGN KEY (conversation_id) REFERENCES conversations(id),
     FOREIGN KEY (group_invite_id) REFERENCES group_invites(id),

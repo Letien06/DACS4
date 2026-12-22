@@ -11,8 +11,7 @@ Token ban đầu: nền `#10131A`, panel `#171B24`, card `#202532`, accent `#5C6
 ## 1. Cấu trúc điều hướng
 
 ```text
-Kết nối server → Đăng nhập / Đăng ký → MainFrame
-                                         ├─ Bảng tin
+Kết nối server → Đăng nhập / Đăng ký → SocialWindow
                                          ├─ Bạn bè / Lời mời / Tìm người
                                          ├─ Tin nhắn / Nhóm
                                          ├─ Thông báo
@@ -20,7 +19,7 @@ Kết nối server → Đăng nhập / Đăng ký → MainFrame
                                          └─ Quản trị (chỉ ADMIN)
 ```
 
-MainFrame: navigation trái, nội dung giữa, khu vực phụ tùy màn hình, trạng thái kết nối và unread badge. Kích thước chuẩn khoảng 1.120×780, tối thiểu khoảng 900×620; layout manager co giãn, tránh absolute bounds cho content động. UI tiếng Việt thống nhất; thời gian theo máy người dùng, tooltip có ngày giờ đầy đủ.
+SocialWindow: navigation trái, nội dung giữa, khu vực phụ tùy màn hình, trạng thái kết nối và unread badge. Kích thước chuẩn khoảng 1.120×780, tối thiểu khoảng 900×620; layout manager co giãn, tránh absolute bounds cho content động. UI tiếng Việt thống nhất; thời gian theo máy người dùng, tooltip có ngày giờ đầy đủ.
 
 ### 1.2. Khung chat ba vùng
 
@@ -43,12 +42,8 @@ Mốc kiểm thử chuẩn là **1.120×780**, tối thiểu **900×620**, đồ
 | ServerConnectionPanel | Host, port, tìm server LAN, chọn kết nối | Loading/không tìm thấy/IP sai/timeout/connection failure; luôn nhập tay được |
 | LoginPanel | Username, password, đăng nhập, chuyển đăng ký | Disable khi request pending, lỗi auth chung, đang đăng nhập máy khác, server offline |
 | RegisterPanel | Username, tên hiển thị, password/confirm | Validation trước gửi, duplicate, rate limit; success trở lại login |
-| FeedPanel | Composer, post cards, tải thêm/refresh | Empty feed/loading page/error retry; không nhảy scroll khi bài mới |
-| PostComposerDialog | Text, privacy selector, 0–4 ảnh, progress | Disable submit đến ảnh READY; lỗi upload cho remove/retry; mặc định FRIENDS |
-| PostCard/PostDetail | Author, thời gian, privacy, text, ảnh, like/count/comment | Menu edit/delete của author, report; privacy đổi thì unavailable |
-| CommentPanel | List bình luận phẳng, nhập, delete đúng quyền | Tombstone actor block; pagination; không render HTML tùy ý |
 | FriendsPanel | Tabs bạn bè/nhận/đã gửi, tìm user | Pending/accepted/removed; accept/reject/cancel riêng, không auto-accept |
-| ProfilePanel | Avatar/bio, timeline, friend/block/report/chat | Action theo relation; profile bị block không lộ qua màn hình cũ |
+| ProfilePanel | Avatar/bio, friend/block/report/chat | Action theo relation; profile bị block không lộ qua màn hình cũ |
 | SettingsPanel | Sửa profile/avatar, đổi password, danh sách block, logout | VERSION_CONFLICT; password change logout; không có email reset giả |
 | ConversationListPanel | Direct/groups, latest preview, unread | Preview kiểm quyền; user unfriend giữ conversation với composer disabled |
 | ChatPanel | History, bubble, trạng thái STORED/DELIVERED/READ, attachment | Offline banner, retry stable ID, tải cũ giữ scroll anchor, không gửi trùng |
@@ -65,9 +60,9 @@ Chọn server → kiểm kết nối TCP → đăng ký → login → load curre
 
 Không giữ login button pending vô hạn. Timeout cho retry có giải thích ngắn. Password field dùng JPasswordField; bỏ char[] sau request, không ghi debug. Tránh thông báo kỹ thuật stacktrace/SQL cho user.
 
-### Bạn bè và bài đăng
+### Bạn bè và hồ sơ
 
-A tìm B → gửi lời mời → B tab Nhận ACCEPT → hai bên friend → A post FRIENDS → B feed/detail thấy → B comment/like → A notification mở post. Với C chưa friend, A post không xuất hiện và mở ID cũ/ảnh vẫn bị từ chối.
+A tìm B, gửi lời mời và chờ B đồng ý. Hai bên có thể mở chat riêng. Từ hồ sơ, người dùng có thể chặn hoặc báo cáo tài khoản.
 
 Privacy label cạnh bài và trong composer. Khi edit ràng buộc expectedVersion conflict, tải state mới và cho người dùng áp lại nội dung của mình; không auto-overwrite thay đổi từ nơi khác.
 
@@ -90,26 +85,26 @@ ConnectionState: DISCONNECTED/CONNECTING/NEGOTIATING/AUTHENTICATED/RECONNECTING/
 1. Show banner, disable hành động cần server; vẫn có thể đọc cache đã có với dấu dữ liệu cũ.
 2. Clear typing sau 5s; presence hiển thị chưa cập nhật thay vì khẳng định mọi người offline.
 3. Retry connection backoff 1/2/4/8/16s, max30s + jitter; cho dừng/thử ngay. Connection phục hồi yêu cầu login, không tự lưu/replay password.
-4. Sync authoritative lists/history/unread, invalidate post/media cần kiểm quyền; không báo “đã gửi” cho bubble UNKNOWN.
+4. Sync authoritative lists/history/unread, invalidate media cần kiểm quyền; không báo “đã gửi” cho bubble UNKNOWN.
 5. User chọn retry message thì dùng clientMessageId cũ/lookup. Nếu quyền mất, show reason, không tự tạo tin mới.
 
-Lỗi notification/post unavailable xóa preview/text khỏi state view liên quan; cache media theo session và permission version. Logout clear private state, pending futures, UDP key, in-memory caches; xóa temp không resume được theo policy. File đã user chủ động lưu không tự xóa.
+Lỗi notification unavailable xóa preview/text khỏi state view liên quan; cache media theo session và permission version. Logout clear private state, pending futures, UDP key, in-memory caches; xóa temp không resume được theo policy. File đã user chủ động lưu không tự xóa.
 
 ## 5. Tổ chức giao diện
 
 - AuthView dựng biểu mẫu đăng nhập. SessionController điều phối kết nối và xác thực.
 - ChatView hiển thị tin. MessageController điều phối gửi tin và theo dõi trạng thái gửi.
 - SocialClient đọc phản hồi và sự kiện ngoài luồng giao diện. Các thay đổi giao diện được chuyển sang luồng sự kiện Swing.
-- Post list/thumbnail không tạo component vô hạn; paging và cache bounded, dispose listener khi chuyển/đóng view.
+- Danh sách hội thoại phân trang và dùng bộ nhớ đệm ảnh thu nhỏ có giới hạn.
 
 ## 6. Chất lượng UI cần nghiệm thu
 
-- Keyboard: Tab đúng thứ tự, Enter gửi chat, Shift+Enter xuống dòng, Esc đóng dialog; tránh Enter gửi post khi user nhập nhiều dòng.
+- Keyboard: Tab đúng thứ tự, Enter gửi chat, Shift+Enter xuống dòng, Esc đóng dialog.
 - Text Unicode/emoji/dấu tiếng Việt, dòng dài wrap; không parse text người dùng như HTML. UI scaling 100%/150%/200%, Windows/Linux.
 - Có icon/text trạng thái cùng nhau, không dựa màu đơn thuần; font đủ đọc, dialog không mất action dưới mép màn hình.
 - Slow network/file lớn vẫn kéo cửa sổ, click navigation, typing mượt. Progress cập nhật có throttle.
 - Submit pending chống double-click nhưng không thay dedup server. Delete/block/disband có xác nhận trong ứng dụng vì ảnh hưởng nghiệp vụ; đây là UX của sản phẩm, không phải yêu cầu phê duyệt việc viết tài liệu.
-- Empty/error có nút phù hợp: feed chưa có bài, chưa có bạn, search không kết quả, file lỗi, chưa có notification.
+- Empty/error có nút phù hợp: chưa có bạn, search không kết quả, file lỗi, chưa có notification.
 
 Screenshots/walkthrough nghiệm thu cần lấy từ app đã chạy; wireframe/tài liệu không chứng minh GUI được triển khai.
 
@@ -120,7 +115,7 @@ Chưa sửa Java UI theo mục tiêu dưới đây cho đến khi sinh viên duy
 | Pha | Việc làm | Evidence |
 |---|---|---|
 | U0 | Audit bố cục tham khảo, token, màn hình và trạng thái | Markdown được duyệt |
-| U1 | MainFrame, navigation rail, shell co giãn, connection banner | screenshot shell 100/150/200% |
+| U1 | SocialWindow, navigation rail, shell co giãn, connection banner | screenshot shell 100/150/200% |
 | U2 | Conversation list, ChatPanel, bubble, composer, presence | runtime hai client + screenshot chat |
 | U3 | MediaCard, progress, WarningDialog, bốn decision AI | test + screenshot `CLEAR/WARNING/BLOCKED/UNAVAILABLE` |
 | U4 | Info panel, keyboard, empty/error/loading, polish | checklist cửa sổ chuẩn/tối thiểu |

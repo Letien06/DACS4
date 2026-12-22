@@ -19,7 +19,6 @@ import com.p2p.client.ui.social.view.ConversationListView;
 import com.p2p.client.ui.social.view.GroupView;
 import com.p2p.client.ui.social.view.NotificationsView;
 import com.p2p.client.ui.social.view.PeopleView;
-import com.p2p.client.ui.social.view.PostView;
 import com.p2p.client.ui.social.view.ProfileView;
 import com.p2p.client.ui.social.view.SettingsView;
 import com.p2p.client.ui.social.view.ShellView;
@@ -70,7 +69,6 @@ public final class SocialWindow extends JFrame {
     private final SettingsView settings = new SettingsView(this);
     private final NotificationsView notifications = new NotificationsView(this);
     private final AdminView admin = new AdminView(this);
-    private final PostView posts = new PostView(this);
     private MediaTransfers media = new MediaTransfers(() -> session.client(), ui::showError);
     private final CallController calls = new CallController(this, this::sendCallSignal,
             () -> str(session.currentUser(), "displayName"));
@@ -186,6 +184,5 @@ public final class SocialWindow extends JFrame {
     public SettingsView settings() { return settings; }
     public NotificationsView notifications() { return notifications; }
     public AdminView admin() { return admin; }
-    public PostView posts() { return posts; }
     public CallController calls() { return calls; }
 }

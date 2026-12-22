@@ -54,19 +54,11 @@ public final class DemoSeedTool {
             command(social,eve,"FRIEND_REQUEST",Map.of("targetUserId",bob));
             command(social,dave,"BLOCK_SET",Map.of("targetUserId",eve,"blocked",true));
             byte[] image=image();
-            String postImage,file,avatar;
-            long postId,conversation,group;
+            String file,avatar;
+            long conversation,group;
             try(MediaService media=new MediaService(db,social,storageRoot,200L*1024*1024,1024L*1024*1024)) {
                 avatar=upload(media,alice,image,"AVATAR","demo-avatar.png","image/png");
                 command(social,alice,"AVATAR_SET",Map.of("mediaId",avatar,"expectedVersion",1));
-                postImage=upload(media,alice,image,"POST_IMAGE","demo-campus.png","image/png");
-                Map<String,Object> post=command(social,alice,"POST_CREATE",Map.of("content","Welcome to the local VKU Social demonstration. These accounts and images are fictional.","visibility","PUBLIC","mediaIds",List.of(postImage)));
-                postId=((Number)post.get("postId")).longValue();
-                command(social,bob,"COMMENT_CREATE",Map.of("postId",postId,"content","The sample file is available in our direct conversation."));
-                command(social,carol,"LIKE_SET",Map.of("postId",postId,"liked",true));
-                command(social,bob,"POST_CREATE",Map.of("content","A friends-only planning post for the networking assignment.","visibility","FRIENDS","mediaIds",List.of()));
-                command(social,carol,"POST_CREATE",Map.of("content","A private draft that other demo users cannot see.","visibility","ONLY_ME","mediaIds",List.of()));
-                command(social,eve,"POST_CREATE",Map.of("content","A public demo account outside Alice's friend list.","visibility","PUBLIC","mediaIds",List.of()));
                 conversation=((Number)command(social,alice,"CONVERSATION_DIRECT_GET_OR_CREATE",Map.of("targetUserId",bob)).get("conversationId")).longValue();
                 command(social,alice,"MESSAGE_SEND",Map.of("conversationId",conversation,"clientMessageId",UUID.randomUUID().toString(),"content","Offline sample message: it remains available after server restart."));
                 file=upload(media,bob,"VKU Social demo file\nThis is fictional sample content for upload/download verification.\n".getBytes(StandardCharsets.UTF_8),"CHAT_FILE","demo-notes.txt","text/plain");
@@ -78,7 +70,7 @@ public final class DemoSeedTool {
                 }
                 command(social,carol,"MESSAGE_SEND",Map.of("conversationId",group,"clientMessageId",UUID.randomUUID().toString(),"content","Welcome to the fictional demonstration group."));
             }
-            return Map.of("usernames",List.copyOf(users.keySet()),"userIds",Map.copyOf(users),"postId",postId,"conversationId",conversation,"groupId",group,"postImageMediaId",postImage,"chatFileMediaId",file,"avatarMediaId",avatar);
+            return Map.of("usernames",List.copyOf(users.keySet()),"userIds",Map.copyOf(users),"conversationId",conversation,"groupId",group,"chatFileMediaId",file,"avatarMediaId",avatar);
         }
     }
     private static Map<String,Object> command(SocialService s,long actor,String type,Map<String,Object> payload)throws Exception {

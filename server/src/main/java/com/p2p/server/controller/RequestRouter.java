@@ -55,7 +55,6 @@ public final class RequestRouter {
                         "auth",
                         "profiles",
                         "relations",
-                        "posts",
                         "directChat",
                         "media",
                         "notifications",
@@ -161,8 +160,6 @@ public final class RequestRouter {
                 c.send(WireMessage.response(request, calls.handle(c, current, p)));
                 return;
             }
-            if (type.equals("POST_CREATE")) limits.check("posts:" + c.userId(), 10, 60000);
-            if (type.equals("COMMENT_CREATE")) limits.check("comments:" + c.userId(), 30, 60000);
             if (type.equals("REPORT_CREATE")) limits.check("reports:" + c.userId(), 10, 3600000);
             if (type.startsWith("MEDIA_")) {
                 mediaHandler.handleMedia(c, request);
@@ -170,7 +167,6 @@ public final class RequestRouter {
             }
 
             Map<String, Object> result = dispatch(c.userId(), type, request);
-            watch(c, type, result);
             c.send(WireMessage.response(request, result));
             if (type.equals("AUTH_PASSWORD_CHANGE")) {
                 server.revoke(c);
@@ -205,17 +201,5 @@ public final class RequestRouter {
         if (MessageController.supports(type)) return messages.handle(actor, request);
         if (GroupController.supports(type)) return groups.handle(actor, request);
         return service.execute(actor, type, request.getPayload(), request.getIdempotencyKey());
-    }
-
-    private void watch(ClientConnection c, String type, Map<String, Object> result) {
-        if (type.equals("POST_GET")) addWatch(c, result);
-        else if ((type.equals("FEED_GET") || type.equals("PROFILE_POSTS_GET"))
-                && result.get("items") instanceof List<?> list)
-            for (Object o : list) if (o instanceof Map<?, ?> map) addWatch(c, map);
-    }
-
-    private void addWatch(ClientConnection c, Map<?, ?> p) {
-        Object id = p.containsKey("postId") ? p.get("postId") : p.get("id");
-        if (id instanceof Number n) c.watchPost(n.longValue());
     }
 }

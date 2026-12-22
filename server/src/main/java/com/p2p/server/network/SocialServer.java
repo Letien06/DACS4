@@ -421,7 +421,6 @@ public final class SocialServer implements AutoCloseable, UdpService.Host {
         if (s != null) s.active = false;
         c.transfers.clear();
         c.pumps.clear();
-        c.postWatches.clear();
         if (id != 0) {
             calls.disconnected(c, id);
             media.disconnected(id, c.id);

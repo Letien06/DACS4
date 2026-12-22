@@ -11,12 +11,10 @@ import java.util.*;
 public final class AdminService {
     private final ServiceContext ctx;
     private final GroupService groups;
-    private final PostService posts;
 
-    public AdminService(ServiceContext ctx, GroupService groups, PostService posts) {
+    public AdminService(ServiceContext ctx, GroupService groups) {
         this.ctx = ctx;
         this.groups = groups;
-        this.posts = posts;
     }
 
     public void admin(Connection c, long actor) throws Exception {
@@ -52,31 +50,20 @@ public final class AdminService {
             throws Exception {
         String target = text(payload, "targetType", 20, false);
         long id = number(payload, "targetId");
-        Map<String, Object> snapshot;
-        switch (target) {
-            case "USER" -> {
-                snapshot = current(c, id);
-                if (!"ACTIVE".equals(snapshot.get("status")) || blocked(c, actor, id))
-                    throw error("NOT_FOUND");
-                snapshot =
-                        map(
-                                "id",
-                                id,
-                                "username",
-                                snapshot.get("username"),
-                                "displayName",
-                                snapshot.get("displayName"),
-                                "bio",
-                                snapshot.get("bio"));
-            }
-            case "POST" -> snapshot = posts.post(c, actor, id);
-            case "COMMENT" -> {
-                snapshot = one(c, "SELECT * FROM comments WHERE id=? AND status='ACTIVE'", id);
-                posts.post(c, actor, lng(snapshot, "postId"));
-                if (blocked(c, actor, lng(snapshot, "authorId"))) throw error("NOT_FOUND");
-            }
-            default -> throw error("INVALID_REQUEST");
-        }
+        if (!"USER".equals(target)) throw error("INVALID_REQUEST");
+        Map<String, Object> snapshot = current(c, id);
+        if (!"ACTIVE".equals(snapshot.get("status")) || blocked(c, actor, id))
+            throw error("NOT_FOUND");
+        snapshot =
+                map(
+                        "id",
+                        id,
+                        "username",
+                        snapshot.get("username"),
+                        "displayName",
+                        snapshot.get("displayName"),
+                        "bio",
+                        snapshot.get("bio"));
         String reason = text(payload, "reason", 60, false);
         if (!Set.of("SPAM", "HARASSMENT", "HATE_SPEECH", "INAPPROPRIATE", "IMPERSONATION", "OTHER")
                 .contains(reason)) throw error("INVALID_REQUEST");
@@ -164,36 +151,12 @@ public final class AdminService {
         String action = text(payload, "action", 40, false),
                 reason = text(payload, "reason", 1000, false),
                 target = (String) r.get("targetType");
+        if (!"USER".equals(target)) throw error("INVALID_REQUEST");
         long targetId = lng(r, "targetId");
-        String targetTable =
-                target.equals("USER") ? "users" : target.equals("POST") ? "posts" : "comments";
         Map<String, Object> beforeState =
-                one(c, "SELECT id,status FROM " + targetTable + " WHERE id=?", targetId);
+                one(c, "SELECT id,status FROM users WHERE id=?", targetId);
         switch (action) {
-            case "HIDE_POST" -> {
-                if (!target.equals("POST")) throw error("INVALID_REQUEST");
-                update(
-                        c,
-                        "UPDATE posts SET status='HIDDEN',version=version+1,updated_at=? WHERE id=?",
-                        now(),
-                        targetId);
-                ctx.event(
-                        c,
-                        "POST_INVALIDATED",
-                        "POST",
-                        targetId,
-                        0,
-                        List.of(
-                                lng(
-                                        one(c, "SELECT author_id FROM posts WHERE id=?", targetId),
-                                        "authorId")));
-            }
-            case "HIDE_COMMENT" -> {
-                if (!target.equals("COMMENT")) throw error("INVALID_REQUEST");
-                update(c, "UPDATE comments SET status='HIDDEN' WHERE id=?", targetId);
-            }
             case "SUSPEND_USER" -> {
-                if (!target.equals("USER")) throw error("INVALID_REQUEST");
                 Map<String, Object> u = current(c, targetId);
                 if ("ADMIN".equals(u.get("role"))
                         && lng(
@@ -240,7 +203,7 @@ public final class AdminService {
                         "action",
                         action,
                         "target",
-                        one(c, "SELECT id,status FROM " + targetTable + " WHERE id=?", targetId)));
+                        one(c, "SELECT id,status FROM users WHERE id=?", targetId)));
         ctx.notifyUser(
                 c,
                 lng(r, "reporterId"),
@@ -251,33 +214,20 @@ public final class AdminService {
                 id,
                 0);
         if (!action.equals("NO_ACTION")) {
-            long affected =
-                    target.equals("USER")
-                            ? targetId
-                            : lng(
-                                    one(
-                                            c,
-                                            "SELECT author_id FROM "
-                                                    + (target.equals("POST") ? "posts" : "comments")
-                                                    + " WHERE id=?",
-                                            targetId),
-                                    "authorId");
             ctx.notifyUser(
                     c,
-                    affected,
+                    targetId,
                     actor,
                     "MODERATION",
                     "moderation:" + id,
-                    target.equals("POST")
-                            ? "post_id"
-                            : target.equals("COMMENT") ? "comment_id" : "target_user_id",
+                    "target_user_id",
                     targetId,
                     0);
             update(
                     c,
                     "UPDATE notifications SET report_id=? WHERE recipient_id=? AND source_key=?",
                     id,
-                    affected,
+                    targetId,
                     "moderation:" + id);
         }
         return map("reportId", id, "status", status, "version", lng(r, "version") + 1);

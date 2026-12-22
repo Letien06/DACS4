@@ -47,7 +47,7 @@ public final class ProfileService {
             UserRepository.clearAvatar(c, actor);
             for (Map<String, Object> b : old)
                 UserRepository.retireAvatar(c, now(), b.get("mediaId"));
-            ctx.attach(c, actor, mid, "AVATAR", "avatar_user_id", actor, 0);
+            ctx.attach(c, actor, mid, "AVATAR", "avatar_user_id", actor);
             UserRepository.bumpProfile(c, now(), actor);
         }
         ctx.event(

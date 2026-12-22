@@ -17,7 +17,6 @@ public final class SocialService {
     private final ServiceContext ctx;
     private final AuthService auth;
     private final FriendService friends;
-    private final PostService posts;
     private final ProfileService profiles;
     private final MessageService messages;
     private final GroupService groups;
@@ -29,12 +28,11 @@ public final class SocialService {
         ctx = new ServiceContext();
         auth = new AuthService(ctx, db);
         friends = new FriendService(ctx);
-        posts = new PostService(ctx);
         profiles = new ProfileService(ctx);
         messages = new MessageService(ctx);
         groups = new GroupService(ctx);
-        notifications = new NotificationService(ctx, posts);
-        adminService = new AdminService(ctx, groups, posts);
+        notifications = new NotificationService(ctx);
+        adminService = new AdminService(ctx, groups);
     }
 
     void requireImageModeration() {
@@ -103,7 +101,7 @@ public final class SocialService {
                                             .readValue(
                                                     (String) old.get(0).get("resultJson"),
                                                     new TypeReference<Map<String, Object>>() {});
-                            return replay(c, actor, type, p, replay);
+                            return replay(c, actor, type, replay);
                         }
                     }
                     Map<String, Object> result = dispatch(c, actor, type, p);
@@ -145,16 +143,6 @@ public final class SocialService {
             "FRIEND_REMOVE*:relationId",
             "BLOCK_SET*:targetUserId,blocked",
             "BLOCK_LIST:cursor,limit",
-            "POST_CREATE*:content,visibility,mediaIds",
-            "POST_GET:postId",
-            "POST_UPDATE*:postId,content,visibility,expectedVersion",
-            "POST_DELETE*:postId,expectedVersion",
-            "FEED_GET:cursor,limit",
-            "PROFILE_POSTS_GET:authorId,cursor,limit",
-            "COMMENT_LIST:postId,cursor,limit",
-            "COMMENT_CREATE*:postId,content",
-            "COMMENT_DELETE*:commentId",
-            "LIKE_SET*:postId,liked",
             "CONVERSATION_DIRECT_GET_OR_CREATE*:targetUserId",
             "CONVERSATION_LIST:cursor,limit",
             "MESSAGE_SEND*:conversationId,clientMessageId,content,mediaId",
@@ -215,14 +203,6 @@ public final class SocialService {
             case "RELATION_LIST" -> friends.listRelations(c, a, t, p);
             case "BLOCK_SET" -> friends.setBlocked(c, a, p);
             case "BLOCK_LIST" -> friends.listBlocked(c, a, t, p);
-            case "POST_CREATE" -> posts.createPost(c, a, p);
-            case "POST_GET" -> posts.getPost(c, a, p);
-            case "POST_UPDATE", "POST_DELETE" -> posts.changePost(c, a, t, p);
-            case "FEED_GET", "PROFILE_POSTS_GET" -> posts.listPosts(c, a, t, p);
-            case "COMMENT_CREATE" -> posts.createComment(c, a, p);
-            case "COMMENT_DELETE" -> posts.deleteComment(c, a, p);
-            case "COMMENT_LIST" -> posts.listComments(c, a, p);
-            case "LIKE_SET" -> posts.setLike(c, a, p);
             case "CONVERSATION_DIRECT_GET_OR_CREATE" -> messages.openDirect(c, a, p);
             case "CONVERSATION_LIST" -> messages.listConversations(c, a, p);
             case "MESSAGE_SEND" -> messages.sendMessage(c, a, p);
@@ -363,10 +343,6 @@ public final class SocialService {
                         if (!"ATTACHED".equals(m.get("state"))) return false;
                         Map<String, Object> b =
                                 one(c, "SELECT * FROM media_bindings WHERE media_id=?", media);
-                        if (b.get("postId") != null) {
-                            posts.post(c, actor, lng(b, "postId"));
-                            return true;
-                        }
                         if (b.get("messageId") != null) {
                             messages.message(c, actor, lng(b, "messageId"));
                             return true;
@@ -450,10 +426,6 @@ public final class SocialService {
                     }
                     String key =
                             switch (type) {
-                                case "POST_INVALIDATED",
-                                                "COMMENT_INVALIDATED",
-                                                "LIKE_INVALIDATED" ->
-                                        "postId";
                                 case "RELATION_CHANGED" -> "relationId";
                                 case "GROUP_INVITE_CHANGED" -> "inviteId";
                                 case "CONVERSATION_INVALIDATED", "RECEIPT_UPDATED" ->
@@ -469,20 +441,17 @@ public final class SocialService {
             Connection c,
             long actor,
             String type,
-            Map<String, Object> request,
             Map<String, Object> result)
             throws Exception {
         boolean allowed = true;
         try {
-            if (request.get("postId") instanceof Number id) posts.post(c, actor, id.longValue());
             if (type.startsWith("GROUP_") && result.get("conversationId") instanceof Number id)
                 member(c, actor, id.longValue());
         } catch (SocialException e) {
             allowed = false;
         }
         if (!allowed) {
-            for (String key :
-                    List.of("content", "mediaIds", "title", "count", "likeCount", "commentCount"))
+            for (String key : List.of("content", "title", "count"))
                 result.remove(key);
             result.put("resourceUnavailable", true);
         }

@@ -266,7 +266,7 @@ public final class ConversationListView {
             JLabel p = new JLabel(shownPreview);
             p.setToolTipText(preview);
             p.setForeground(Theme.MUTED);
-            p.setFont(Theme.font(Font.PLAIN, 12));
+            p.setFont(Theme.messageFont(shownPreview, 12));
             btmRow.add(p, BorderLayout.CENTER);
 
             if (unread > 0) {
@@ -321,10 +321,18 @@ public final class ConversationListView {
         conversationItems.repaint();
     }
 
+    // Count whole graphemes so an ellipsis cannot split an emoji or a combining mark.
+    private static final java.util.regex.Pattern GRAPHEME = java.util.regex.Pattern.compile("\\X");
+
     private static String ellipsizeRail(String value, int max) {
         if (value == null) return "";
         value = value.replaceAll("\\s+", " ").trim();
-        return value.length() <= max ? value : value.substring(0, Math.max(1, max - 1)) + "…";
+        if (value.length() <= max) return value;
+        var clusters = GRAPHEME.matcher(value);
+        for (int i = 0; i < max; i++) {
+            if (!clusters.find()) return value;
+        }
+        return clusters.end() == value.length() ? value : value.substring(0, clusters.start()) + "…";
     }
 
     public static String formatRelativeTime(String time) {

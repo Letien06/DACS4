@@ -13,11 +13,9 @@ import java.util.*;
 /** Notification queries and read markers. */
 public final class NotificationService {
     private final ServiceContext ctx;
-    private final PostService posts;
 
-    public NotificationService(ServiceContext ctx, PostService posts) {
+    public NotificationService(ServiceContext ctx) {
         this.ctx = ctx;
-        this.posts = posts;
     }
 
     public Map<String, Object> listNotifications(
@@ -64,17 +62,6 @@ public final class NotificationService {
             Map<String, Object> n = (Map<String, Object>) raw;
             boolean available = true;
             try {
-                if (n.get("postId") != null) {
-                    if ("MODERATION".equals(n.get("type")))
-                        posts.postDetails(c, actor, lng(n, "postId"));
-                    else posts.post(c, actor, lng(n, "postId"));
-                }
-                if (n.get("commentId") != null) {
-                    Map<String, Object> x = NotificationRepository.comment(c, n.get("commentId"));
-                    posts.post(c, actor, lng(x, "postId"));
-                    n.put("postId", x.get("postId"));
-                    if (blocked(c, actor, lng(x, "authorId"))) throw error("NOT_FOUND");
-                }
                 if (n.get("conversationId") != null) member(c, actor, lng(n, "conversationId"));
                 if (n.get("actorId") != null
                         && n.get("conversationId") == null
@@ -94,8 +81,6 @@ public final class NotificationService {
             }
             if (!available) {
                 n.remove("actorId");
-                n.remove("postId");
-                n.remove("commentId");
                 n.remove("relationId");
                 n.remove("groupInviteId");
             }

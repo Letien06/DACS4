@@ -36,7 +36,7 @@ Mã nguồn nền được sao chép từ `D:\AVKU\Lập trình mạng\chat_mess
 
 Phần nền đã có Java 17, Maven multi-module, tài khoản, hồ sơ, bạn bè/chặn, chat riêng/nhóm, lịch sử offline, receipt, truyền tệp qua server relay, SQLite, TCP, UDP discovery/typing và bộ kiểm thử. Client A không mở socket trực tiếp tới Client B; dữ liệu đi qua server. Package `com.p2p` chỉ là tên kế thừa, không đại diện cho kiến trúc đang chạy.
 
-Các module bảng tin, bài viết, thích, bình luận và quản trị giữ để tương thích nhưng không phải trọng tâm demo SafeChat. Báo cáo phải tách rõ chức năng kế thừa và phần SafeChat bổ sung.
+SafeChat tập trung vào nhắn tin, kết bạn, hồ sơ, nhóm, truyền tệp, cảnh báo ảnh và cuộc gọi. Quản trị viên tiếp nhận báo cáo về tài khoản.
 
 ### 2.2. Mục tiêu giao diện SafeChat theo bố cục tham khảo
 

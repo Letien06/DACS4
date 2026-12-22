@@ -10,7 +10,7 @@ import java.util.*;
 /** Offline import. Schema versions belong to the destination, all application values are compared before commit. */
 public final class MigrateToMySql {
     private static final List<String> TABLES = List.of(
-            "users", "profiles", "relationships", "blocks", "posts", "comments", "post_likes",
+            "users", "profiles", "relationships", "blocks",
             "conversations", "conversation_members", "group_invites", "messages", "media",
             "media_bindings", "file_transfers", "reports", "notifications", "audit_logs",
             "idempotency_records", "outbox_events", "image_moderations");
@@ -63,6 +63,9 @@ public final class MigrateToMySql {
             while (meta.next()) {
                 String name = meta.getString("name");
                 if (!name.matches("[a-z0-9_]+")) throw new SQLException("Unexpected column name");
+                // Earlier imports can have unused columns that are absent in the destination.
+                if (table.equals("notifications") && Set.of("post_id", "comment_id").contains(name)
+                        || table.equals("media_bindings") && Set.of("post_id", "slot").contains(name)) continue;
                 String quoted = "`" + name + "`";
                 columns.add(quoted);
                 if (meta.getInt("pk") != 0) keys.put(meta.getInt("pk"), quoted);

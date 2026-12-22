@@ -14,7 +14,7 @@ import static com.p2p.client.ui.social.Values.of;
 import static com.p2p.client.ui.social.Values.str;
 import static com.p2p.client.ui.social.Values.time;
 
-/** Notification list and navigation to the associated conversation, profile or post. */
+/** Notification list and navigation to the associated conversation or profile. */
 public final class NotificationsView {
     private final SocialWindow app;
 
@@ -43,7 +43,6 @@ public final class NotificationsView {
                     long id = num(n, "targetId");
                     if (id == 0) id = num(target, "id", "targetId");
                     switch (type) {
-                        case "POST", "COMMENT" -> app.posts().showPost(num(n, "postId") > 0 ? num(n, "postId") : id);
                         case "USER", "PROFILE" -> app.profile().showProfile(id);
                         case "CONVERSATION", "MESSAGE", "GROUP" -> {
                             long cid = num(n, "conversationId");
@@ -67,8 +66,6 @@ public final class NotificationsView {
         return switch (type) {
             case "FRIEND_REQUEST" -> "Lời mời kết bạn";
             case "FRIEND_ACCEPT" -> "Lời mời kết bạn được chấp nhận";
-            case "LIKE" -> "Có người thích bài viết";
-            case "COMMENT" -> "Bình luận mới";
             case "MESSAGE" -> "Tin nhắn mới";
             case "GROUP_INVITE" -> "Lời mời vào nhóm";
             default -> type;

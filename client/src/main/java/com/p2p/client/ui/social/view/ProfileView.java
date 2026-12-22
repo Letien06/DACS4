@@ -1,7 +1,6 @@
 package com.p2p.client.ui.social.view;
 
 import com.p2p.client.ui.social.SocialWindow;
-import com.p2p.client.ui.social.component.PagedListPanel;
 import com.p2p.client.ui.Theme;
 import java.awt.BorderLayout;
 import java.util.Map;
@@ -21,13 +20,11 @@ public final class ProfileView {
     }
 
     void showProfile(long uid) {
-        PagedListPanel timeline = new PagedListPanel(app, "Bài viết của người dùng", "PROFILE_POSTS_GET", of("authorId", uid), app.posts()::postCard);
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(Theme.CHAT_BACKGROUND);
         JPanel profile = app.ui().vertical();
         profile.add(app.ui().label("Đang tải hồ sơ…", false));
         panel.add(profile, BorderLayout.NORTH);
-        panel.add(timeline.panel, BorderLayout.CENTER);
         app.setView("profile", panel, () -> showProfile(uid));
         long token = app.generation();
         app.requests().query("PROFILE_GET", of("targetUserId", uid), r -> {
@@ -54,6 +51,5 @@ public final class ProfileView {
             profile.revalidate();
             profile.repaint();
         });
-        timeline.load(true);
     }
 }

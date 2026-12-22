@@ -29,7 +29,7 @@ class BackupToolTest {
         }
         Path backup=BackupTool.backup(data,dir.resolve("backup"));
         BackupTool.Manifest manifest=BackupTool.verify(backup);
-        assertEquals(3,manifest.objects().size());
+        assertEquals(2,manifest.objects().size());
         assertFalse(Files.exists(backup.resolve("media/uploads")));
         Path restored=BackupTool.restore(backup,dir.resolve("restored"));
         try(SocialDatabase db=new SocialDatabase(restored.resolve("social-network.db"))) {
@@ -37,9 +37,8 @@ class BackupToolTest {
             assertEquals("ADMIN",s.login(Map.of("username","demo_admin","password","Disposable-Demo-Password-123")).get("role"));
             assertEquals("Demo Alice",s.login(Map.of("username","demo_alice","password","Disposable-Demo-Password-123")).get("displayName"));
             assertEquals(6L,count(db,"users"));
-            assertEquals(4L,count(db,"posts"));
             assertEquals(3L,count(db,"messages"));
-            assertTrue(s.canAccessMedia(owner,(String)fixture.get("postImageMediaId")));
+            assertTrue(s.canAccessMedia(owner,(String)fixture.get("avatarMediaId")));
             assertEquals("EXPIRED",db.read(c-> {
                 try(var statement=c.prepareStatement("SELECT state FROM media WHERE id=?")) {
                     statement.setString(1,pending);try(var r=statement.executeQuery()) {
